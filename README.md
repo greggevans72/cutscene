@@ -15,6 +15,15 @@ Built for cutscenes, opening crawls, and recap videos. No playlists, no searchin
 - **Close video** closes the window for everyone.
 - Players can resize the window and go fullscreen.
 
+## Works for players who join by IP address
+
+Many home games are hosted from an IP address, such as `http://123.45.67.89:30000`, and that's how remote players connect. YouTube refuses to play embedded videos on a page opened this way and shows **error 150** ("This video is unavailable"). Most YouTube modules fail here.
+
+OneShot Video handles it automatically. For players on an IP address, YouTube is loaded through a small relay page hosted on GitHub Pages:
+`https://greggevans72.github.io/oneshot-video/relay/youtube.html`
+
+Players who join with a web address name, such as `http://mygame.example.com:30000` or `http://localhost:30000`, use YouTube directly, as usual. You don't have to set anything up. If you'd rather host the relay yourself, copy [`relay/youtube.html`](relay/youtube.html) to any web host and enter its address in **Game Settings**, then **Configure Settings**, then **OneShot Video**, then **YouTube relay page**. Type `off` there to turn the relay off.
+
 ## Installing
 
 In Foundry's **Setup** screen, go to **Add-on Modules**, then **Install Module**, and paste this into **Manifest URL**:
@@ -57,15 +66,6 @@ If you host MP4 files yourself, on a website or in cloud storage, make them "fas
 ```
 ffmpeg -i input.mp4 -c copy -movflags +faststart output.mp4
 ```
-
-## Players who join by IP address
-
-YouTube refuses to play embedded videos on a page whose address is a bare IP address, such as `http://123.45.67.89:30000`. It shows **error 150** ("This video is unavailable"). Players who join with a web address name, like `http://mygame.example.com:30000` or `http://localhost:30000`, aren't affected.
-
-OneShot Video fixes this automatically. For players on an IP address, YouTube is loaded through a small relay page hosted on GitHub Pages:
-`https://greggevans72.github.io/oneshot-video/relay/youtube.html`
-
-You don't have to set anything up. If you'd rather host the relay yourself, copy [`relay/youtube.html`](relay/youtube.html) to any web host and enter its address in **Game Settings**, then **Configure Settings**, then **OneShot Video**, then **YouTube relay page**. Type `off` there to turn the relay off.
 
 ## Troubleshooting
 
