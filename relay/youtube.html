@@ -1,0 +1,80 @@
+<!doctype html>
+<!--
+  OneShot Video — YouTube relay.
+  YouTube refuses to play embedded videos on pages opened by a bare IP address (error 150/153).
+  When Foundry is reached by IP, the module loads this page from a static web host with a
+  real hostname (Foundry itself serves .html files as plain text, so it can't host it), and
+  this page hosts the YouTube player and relays commands and status to the module with
+  postMessage. It is static and has no settings; publish it anywhere that serves HTML.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>OneShot Video relay</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #player, iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const videoId = params.get("v") || "";
+  const COMMANDS = new Set(["playVideo", "pauseVideo", "seekTo", "loadVideoById", "cueVideoById", "mute", "unMute", "setVolume"]);
+  let player = null;
+  let ready = false;
+  const queue = [];
+
+  const send = message => window.parent.postMessage({ oneshotRelay: true, ...message }, "*");
+  const status = () => {
+    if (!ready) return;
+    send({ type: "status", state: player.getPlayerState(), time: player.getCurrentTime() || 0, duration: player.getDuration() || 0 });
+  };
+  const run = ({ method, args }) => {
+    if (!COMMANDS.has(method)) return;
+    if (!ready) return void queue.push({ method, args });
+    player[method](...(Array.isArray(args) ? args : []));
+    status();
+  };
+
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent || !event.data?.oneshotRelay || event.data.type !== "command") return;
+    run(event.data);
+  });
+
+  window.onYouTubeIframeAPIReady = () => {
+    const iframe = document.createElement("iframe");
+    const parameters = new URLSearchParams({ enablejsapi: "1", origin: location.origin, autoplay: "0", controls: "0", disablekb: "1", fs: "1", rel: "0", playsinline: "1" });
+    iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${parameters}`;
+    iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    iframe.title = "YouTube video";
+    document.getElementById("player").replaceWith(iframe);
+    player = new YT.Player(iframe, {
+      events: {
+        onReady: () => {
+          ready = true;
+          send({ type: "ready" });
+          queue.splice(0).forEach(run);
+          status();
+        },
+        onStateChange: status,
+        onError: event => send({ type: "error", code: event.data })
+      }
+    });
+  };
+
+  // Regular position reports let the module measure drift without a round trip.
+  setInterval(status, 500);
+  const script = document.createElement("script");
+  script.src = "https://www.youtube.com/iframe_api";
+  script.onerror = () => send({ type: "error", code: "api" });
+  document.head.appendChild(script);
+})();
+</script>
+</body>
+</html>
