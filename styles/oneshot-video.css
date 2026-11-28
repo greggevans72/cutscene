@@ -1,0 +1,45 @@
+#oneshot-video-app { min-width: 420px; min-height: 300px; }
+#oneshot-video-app .window-content { padding: 0; overflow: hidden; background: #111; }
+.oneshot-video { height: 100%; display: flex; flex-direction: column; background: #111; color: #ddd; }
+.oneshot-video__screen { flex: 1; min-height: 230px; position: relative; background: #000; overflow: hidden; }
+.oneshot-video__player, .oneshot-video__player iframe, .oneshot-video__player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.oneshot-video__player > div { width: 100%; height: 100%; }
+.oneshot-video__player > div > div { position: absolute !important; inset: 0 !important; padding: 0 !important; }
+.oneshot-video__player video { object-fit: contain; background: #000; }
+.oneshot-video__player, .oneshot-video__player div, .oneshot-video__player iframe { background: #000; }
+/* Invisible layer over YouTube/Vimeo players: hides their hover controls and stops accidental pause/seek clicks. */
+.oneshot-video__shield { position: absolute; inset: 0; z-index: 1; background: transparent; }
+.oneshot-video__shield[hidden] { display: none; }
+.oneshot-video .oneshot-video__start { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 1.1rem; color: #fff; background: #7d251b; border: 1px solid #b64132; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.6); }
+.oneshot-video .oneshot-video__start:hover { background: #9a2e21; border-color: #d0533f; }
+.oneshot-video .oneshot-video__start[hidden] { display: none; }
+/* Countdown overlay: clicks pass straight through to the video underneath. */
+.oneshot-video__countdown { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.oneshot-video__countdown span { font-size: clamp(4rem, 18vmin, 10rem); font-weight: 700; color: #fff; text-shadow: 0 0 24px rgba(0,0,0,.9), 0 0 4px #000; opacity: 0; animation: oneshot-countdown 1s ease-out forwards; }
+.oneshot-video__countdown span.is-go { font-size: clamp(2.5rem, 10vmin, 5.5rem); color: #ffd86b; animation-duration: 1.6s; }
+@keyframes oneshot-countdown {
+  0% { opacity: 0; transform: scale(1.35); }
+  15% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: scale(.92); }
+}
+.oneshot-video__empty { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; color: #888; text-align: center; }
+.oneshot-video__empty[hidden] { display: none; }
+.oneshot-video__empty.is-hidden { display: none !important; }
+.oneshot-video__empty i { font-size: 2rem; color: #555; }
+.oneshot-video__empty p { margin: 0; }
+.oneshot-video__hint { font-size: .85rem; color: #666; }
+.oneshot-video__gm-controls, .oneshot-video__player-controls { padding: 8px; border-top: 1px solid #333; background: #181818; }
+.oneshot-video__gm-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+.oneshot-video__url-label { font-size: .8rem; color: #aaa; white-space: nowrap; }
+.oneshot-video input { min-width: 0; height: 30px; color: #eee; background: #252525; border: 1px solid #555; border-radius: 3px; padding: 0 8px; }
+.oneshot-video button { white-space: nowrap; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; padding: 5px 8px; cursor: pointer; }
+.oneshot-video button:hover { background: #484848; border-color: #888; }
+.oneshot-video__load { background: #7d251b !important; border-color: #b64132 !important; }
+.oneshot-video__transport { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: center; }
+.oneshot-video__transport button[data-action="stop"] { margin-left: auto; color: #f4b7b7; }
+.oneshot-video__transport button[data-action="fullscreen"] { margin-left: 0; }
+.oneshot-video__player-controls { display: flex; justify-content: center; gap: 8px; }
+.oneshot-video:fullscreen { width: 100vw; height: 100vh; }
+.oneshot-video:fullscreen .oneshot-video__screen { height: 100%; }
+.oneshot-video:fullscreen .oneshot-video__gm-controls, .oneshot-video:fullscreen .oneshot-video__player-controls { display: none; }

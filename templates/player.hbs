@@ -1,0 +1,33 @@
+<section class="oneshot-video">
+  <div class="oneshot-video__screen">
+    <div class="oneshot-video__player" data-player-target></div>
+    <div class="oneshot-video__shield" data-shield hidden></div>
+    <div class="oneshot-video__countdown" data-countdown aria-live="assertive"></div>
+    <button type="button" class="oneshot-video__start" data-action="start" hidden><i class="fas fa-play"></i> Click to start the video</button>
+    <div class="oneshot-video__empty{{#if hasVideo}} is-hidden{{/if}}" data-empty-state{{#if hasVideo}} hidden{{/if}}>
+      <i class="fas fa-film"></i>
+      <p>No video is showing.</p>
+      {{#if isGM}}<p class="oneshot-video__hint">Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, below. Or browse for a video file.</p>{{else}}<p class="oneshot-video__hint">The GM will start a video when ready.</p>{{/if}}
+    </div>
+  </div>
+
+  {{#if isGM}}
+  <form class="oneshot-video__gm-controls" data-gm-controls>
+    <label class="oneshot-video__url-label" for="oneshot-video-url">Video link</label>
+    <input id="oneshot-video-url" name="url" type="text" value="{{videoUrl}}" placeholder="YouTube, Vimeo, Google Drive, or video file link…" autocomplete="off">
+    <button type="button" data-action="browse" title="Pick a video file from Foundry's file browser"><i class="fas fa-folder-open"></i></button>
+    <button type="submit" class="oneshot-video__load"><i class="fas fa-upload"></i> Show players</button>
+    <div class="oneshot-video__transport">
+      <button type="button" data-action="toggle-play" title="Play or pause"><i class="fas {{playIcon}}"></i> <span data-play-label>{{playLabel}}</span></button>
+      <button type="button" data-action="restart" title="Start from the beginning"><i class="fas fa-backward-step"></i> Restart</button>
+      <button type="button" data-action="countdown" title="Count everyone down 3, 2, 1 and start the video together"><i class="fas fa-hourglass-start"></i> Countdown</button>
+      <button type="button" data-action="stop" title="Close the video window for you and all players"><i class="fas fa-stop"></i> Close video</button>
+      <button type="button" data-action="fullscreen" title="Fullscreen"><i class="fas fa-expand"></i></button>
+    </div>
+  </form>
+  {{else}}
+  <div class="oneshot-video__player-controls">
+    <button type="button" data-action="fullscreen" title="Fullscreen"><i class="fas fa-expand"></i> Fullscreen</button>
+  </div>
+  {{/if}}
+</section>

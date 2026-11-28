@@ -1,0 +1,865 @@
+const MODULE_ID = "oneshot-video";
+const SOCKET = `module.${MODULE_ID}`;
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+// Providers played through an HTML5 <video> element (fully synchronized).
+const VIDEO_PROVIDERS = new Set(["file", "drive", "dropbox"]);
+const SYNC_PROVIDERS = new Set(["youtube", "vimeo", ...VIDEO_PROVIDERS]);
+const VIDEO_EXTENSIONS = /\.(mp4|m4v|webm|ogv|ogg|mov)$/i;
+const PROVIDER_NAMES = { youtube: "YouTube", vimeo: "Vimeo", drive: "Google Drive", dropbox: "Dropbox", file: "video file" };
+// Seconds a client may drift from the shared position before it is corrected.
+const DRIFT_LIMIT = 1.5;
+// Periodic corrections during playback use a wider margin: each seek makes the player buffer briefly,
+// so small differences are cheaper to live with than to fix.
+const PERIODIC_DRIFT_LIMIT = 2.5;
+const DRIFT_CHECK_MS = 4000;
+// "Go" is scheduled this far ahead: the 3-2-1 steps plus a short margin for the message to reach players.
+const COUNTDOWN_LEAD_MS = 3600;
+
+/** Foundry's server-synchronized clock, so clients with wrong system clocks still agree. */
+function now() {
+  return game.time?.serverTime ?? Date.now();
+}
+
+/**
+ * A copy of relay/youtube.html published on a static web host with a real hostname (it can't be served by
+ * Foundry: Foundry serves every .html file in its data folders as plain text with scripts blocked).
+ * Published with GitHub Pages from the greggevans72/oneshot-video repository; the world setting
+ * "youtubeRelay" can override it.
+ */
+const DEFAULT_YOUTUBE_RELAY = "https://greggevans72.github.io/oneshot-video/relay/youtube.html";
+
+/**
+ * YouTube refuses embeds on pages opened by a bare IP address (error 150/153), but it only checks the
+ * page that directly holds the player. When Foundry is reached by IP, the YouTube player is hosted in
+ * the relay page above and driven with postMessage.
+ */
+function youtubeRelayUrl() {
+  const setting = String(game.settings.get(MODULE_ID, "youtubeRelay") ?? "").trim();
+  if (setting.toLowerCase() === "off") return "";
+  const host = window.location.hostname;
+  const isIP = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":") || host.startsWith("[");
+  if (!isIP) return "";
+  return setting || DEFAULT_YOUTUBE_RELAY;
+}
+
+/** Same interface as the parts of YT.Player the module uses, backed by the relay page. */
+class RelayYoutubePlayer {
+  constructor(iframe, relayUrl, { onReady, onError, onTimeout }) {
+    this.iframe = iframe;
+    this.origin = new URL(relayUrl, window.location.href).origin;
+    this.state = -1;
+    this.time = 0;
+    this.reportedAt = performance.now();
+    this.ready = false;
+    this._listener = event => {
+      if (event.source !== iframe.contentWindow || !event.data?.oneshotRelay) return;
+      const data = event.data;
+      if (data.type === "ready") { this.ready = true; window.clearTimeout(this._timeout); onReady?.(); }
+      else if (data.type === "status") { this.state = data.state; this.time = data.time; this.reportedAt = performance.now(); }
+      else if (data.type === "error") onError?.({ data: data.code });
+    };
+    window.addEventListener("message", this._listener);
+    this._timeout = window.setTimeout(() => { if (!this.ready) onTimeout?.(); }, 20000);
+  }
+
+  _send(method, ...args) {
+    this.iframe.contentWindow?.postMessage({ oneshotRelay: true, type: "command", method, args }, this.origin);
+  }
+
+  getPlayerState() { return this.state; }
+  getCurrentTime() { return this.time + (this.state === 1 ? (performance.now() - this.reportedAt) / 1000 : 0); }
+  seekTo(seconds, allowSeekAhead) { this.time = seconds; this.reportedAt = performance.now(); this._send("seekTo", seconds, allowSeekAhead); }
+  playVideo() { this._send("playVideo"); }
+  pauseVideo() { this._send("pauseVideo"); }
+  stopVideo() { this._send("pauseVideo"); }
+  loadVideoById(options) { this._send("loadVideoById", options); }
+  cueVideoById(options) { this._send("cueVideoById", options); }
+  destroy() { window.clearTimeout(this._timeout); window.removeEventListener("message", this._listener); }
+}
+
+let youtubeApi;
+let vimeoApi;
+let app;
+
+function blankState() {
+  return { provider: "", source: "", embedUrl: "", videoUrl: "", time: 0, playing: false, updatedAt: 0 };
+}
+
+function getState() {
+  const saved = foundry.utils.deepClone(game.settings.get(MODULE_ID, "state") || {});
+  // Convert the first iteration's YouTube-only state without losing a current video.
+  if (!saved.source && saved.videoId) saved.source = saved.videoId;
+  if (!saved.provider && saved.source) saved.provider = "youtube";
+  // Convert earlier Drive state, which stored only the file ID and played through an iframe.
+  if (saved.provider === "drive" && saved.source && !/^https?:/i.test(saved.source)) Object.assign(saved, driveSource(saved.source, saved.videoUrl));
+  return foundry.utils.mergeObject(blankState(), saved);
+}
+
+/** Accept a pasted <iframe ...> embed snippet as well as a plain link. */
+function extractUrl(value) {
+  const text = String(value ?? "").trim();
+  const src = text.match(/<iframe[^>]*\ssrc\s*=\s*["']([^"']+)["']/i)?.[1];
+  return (src ?? text).replace(/&amp;/g, "&");
+}
+
+function driveSource(id, videoUrl) {
+  const direct = new URL("https://drive.usercontent.google.com/download");
+  direct.searchParams.set("id", id);
+  direct.searchParams.set("export", "download");
+  // Skips Drive's "can't scan this file for viruses" page for larger files where Drive allows it.
+  direct.searchParams.set("confirm", "t");
+  return {
+    provider: "drive",
+    source: direct.href,
+    embedUrl: `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`,
+    videoUrl: videoUrl || `https://drive.google.com/file/d/${id}/view`
+  };
+}
+
+function sourceFromUrl(value) {
+  const text = extractUrl(value);
+  if (!text) return null;
+  // A file served by Foundry itself (picked with the file browser or typed as a relative path).
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(text) && VIDEO_EXTENSIONS.test(text.split(/[?#]/)[0])) {
+    return { provider: "file", source: text, embedUrl: "", videoUrl: text };
+  }
+  try {
+    const url = new URL(text);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (host === "youtu.be") return { provider: "youtube", source: url.pathname.slice(1), embedUrl: "", videoUrl: url.href };
+    if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+      const id = url.searchParams.get("v") || url.pathname.match(/\/(?:embed|shorts|live)\/([^/?]+)/)?.[1];
+      if (id) return { provider: "youtube", source: id, embedUrl: "", videoUrl: url.href };
+    }
+    if (host === "vimeo.com" || host.endsWith(".vimeo.com")) {
+      const id = url.pathname.match(/(?:video\/)?(\d+)/)?.[1];
+      if (id) return { provider: "vimeo", source: url.href, embedUrl: "", videoUrl: url.href };
+    }
+    if (host === "drive.google.com" || host === "docs.google.com" || host === "drive.usercontent.google.com") {
+      const id = url.pathname.match(/\/d\/([^/]+)/)?.[1] || url.searchParams.get("id");
+      if (id) return driveSource(id, url.href);
+    }
+    // OneDrive isn't supported (tested 2026-11-28): Microsoft requires viewers to sign in for the file and
+    // blocks its viewer page from being embedded. Recognise the links so the GM gets a clear message.
+    if (host === "1drv.ms" || host === "onedrive.live.com" || host.endsWith(".sharepoint.com")) {
+      return { unsupported: "onedrive" };
+    }
+    // Dropbox share links point at a web page; raw=1 gives the file itself. (Not yet tested.)
+    if (host === "dropbox.com" || host.endsWith(".dropbox.com") || host.endsWith(".dropboxusercontent.com")) {
+      const direct = new URL(url.href);
+      direct.searchParams.delete("dl");
+      direct.searchParams.set("raw", "1");
+      return { provider: "dropbox", source: direct.href, embedUrl: "", videoUrl: url.href };
+    }
+    // Any other web link is tried as a direct video file: cloud storage (Backblaze B2, S3, R2, Wasabi…),
+    // CDNs and signed links often have no file extension. If it isn't a video, the player reports it.
+    if (url.protocol === "http:" || url.protocol === "https:") return { provider: "file", source: url.href, embedUrl: "", videoUrl: url.href };
+  } catch (_) { /* The user receives a helpful message below. */ }
+  return null;
+}
+
+/**
+ * Load an external API script and wait until `ready()` returns its object. The script's load event is not
+ * enough: YouTube's iframe_api fires it first and only defines YT.Player after fetching a second script.
+ */
+function loadScript(id, src, ready) {
+  if (ready()) return Promise.resolve(ready());
+  return new Promise((resolve, reject) => {
+    const timer = window.setInterval(() => {
+      if (ready()) { window.clearInterval(timer); window.clearTimeout(timeout); resolve(ready()); }
+    }, 50);
+    const timeout = window.setTimeout(() => { window.clearInterval(timer); reject(new Error(`Timed out loading ${id}.`)); }, 20000);
+    if (document.getElementById(id)) return;
+    const script = document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.onerror = () => { window.clearInterval(timer); window.clearTimeout(timeout); script.remove(); reject(new Error(`Could not load ${id}.`)); };
+    document.head.appendChild(script);
+  });
+}
+
+async function loadYoutubeApi() {
+  if (window.YT?.Player) return window.YT;
+  if (!youtubeApi) {
+    youtubeApi = loadScript("oneshot-video-youtube-api", "https://www.youtube.com/iframe_api", () => window.YT?.Player ? window.YT : null)
+      .catch(error => { youtubeApi = null; throw error; });
+  }
+  return youtubeApi;
+}
+
+async function loadVimeoApi() {
+  if (window.Vimeo?.Player) return window.Vimeo;
+  if (!vimeoApi) {
+    vimeoApi = loadScript("oneshot-video-vimeo-api", "https://player.vimeo.com/api/player.js", () => window.Vimeo?.Player ? window.Vimeo : null)
+      .catch(error => { vimeoApi = null; throw error; });
+  }
+  return vimeoApi;
+}
+
+class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: "oneshot-video-app", tag: "div",
+    window: { title: "OneShot Video", icon: "fas fa-film", resizable: true, minimizable: true },
+    position: { width: 720, height: 500 }, actions: {}
+  };
+
+  static PARTS = { main: { template: `modules/${MODULE_ID}/templates/player.hbs` } };
+
+  constructor(options = {}) {
+    super(options);
+    this.player = null;
+    this.playerTarget = null;
+    this.loadedSource = "";
+    this.provider = "";
+    this.fallback = false;
+    this.pendingState = null;
+    this.driftTimer = null;
+  }
+
+  async _prepareContext() {
+    const state = getState();
+    return {
+      isGM: game.user.isGM,
+      hasVideo: Boolean(state.source),
+      videoUrl: state.videoUrl,
+      playLabel: state.playing ? "Pause" : "Play",
+      playIcon: state.playing ? "fa-pause" : "fa-play"
+    };
+  }
+
+  _onRender() {
+    this._bindEvents();
+    const renderState = this.pendingState || getState();
+    this._syncEmptyState(renderState);
+    this._refreshControls(renderState);
+    this._createPlayer();
+    this.driftTimer ??= window.setInterval(() => this._checkDrift(), DRIFT_CHECK_MS);
+  }
+
+  _onClose(options) {
+    super._onClose?.(options);
+    window.clearInterval(this.driftTimer);
+    this.driftTimer = null;
+    this._clearCountdown();
+    this._destroyPlayer();
+    this.player = null;
+    this.playerTarget = null;
+    this.loadedSource = "";
+    this.provider = "";
+    this.fallback = false;
+  }
+
+  /** Gently pull a playing client back to the shared position during long videos. */
+  _checkDrift() {
+    const state = this.pendingState;
+    if (!state?.source || !state.playing || this.fallback || !this.player) return;
+    if (!SYNC_PROVIDERS.has(state.provider) || this.provider !== state.provider) return;
+    // The GM's video is the reference: it reports where it really is instead of correcting itself.
+    if (this.player instanceof HTMLVideoElement && this._healVideo(state)) return;
+    if (this._isLeader()) return void this._sendPosition(state);
+    if (state.provider === "youtube") {
+      const playerState = this.player.getPlayerState?.();
+      // Unstarted (-1), paused (2) or cued (5) while the GM is playing, on two checks in a row: the browser
+      // blocked playback (or the viewer clicked the video to pause it), so offer the start prompt.
+      if ([-1, 2, 5].includes(playerState)) {
+        this.notStartedChecks = (this.notStartedChecks ?? 0) + 1;
+        if (this.notStartedChecks >= 2) this._showStartPrompt(true);
+        return;
+      }
+      this.notStartedChecks = 0;
+      // Don't fight a client that is still buffering; seeking would only make it worse.
+      if (playerState !== 1) return;
+      this._showStartPrompt(false);
+    }
+    if (this.player instanceof HTMLVideoElement && (this.player.paused || this.player.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)) return;
+    // Without a trustworthy timestamp we can't know where the GM is, so leave playback alone.
+    if (!this._gmPosition(state) && this._elapsed(state) === null) {
+      if (!this.clockWarned) console.warn(`${MODULE_ID} | shared timestamp doesn't match this client's server clock; skipping drift correction. Have everyone reload (Ctrl+F5).`, { updatedAt: state.updatedAt, serverTime: now() });
+      this.clockWarned = true;
+      return;
+    }
+    this.applyState(state, false, true);
+  }
+
+  /**
+   * Recover a file video (Google Drive, cloud storage, web server, Foundry file) that stopped while the GM is
+   * playing. Returns true when it is not healthy, so the caller skips drift correction this round.
+   */
+  _healVideo(state) {
+    const video = this.player;
+    // Errored mid-stream (network drop): reload and resume at the shared position, up to 3 times in a row.
+    if (video.error && video.dataset.hasPlayed) {
+      this.healAttempts = (this.healAttempts ?? 0) + 1;
+      if (this.healAttempts <= 3) {
+        const resumeAt = this._targetTime(state);
+        console.warn(`${MODULE_ID} | reloading the video after a stream error, resuming at ${resumeAt.toFixed(1)}s (attempt ${this.healAttempts})`);
+        video.addEventListener("loadedmetadata", () => { video.currentTime = resumeAt; video.play().catch(() => {}); }, { once: true });
+        video.load();
+      }
+      return true;
+    }
+    // Paused although the GM is playing (and not waiting on the start prompt): resume.
+    const promptShown = this.element?.querySelector('[data-action="start"]')?.hidden === false;
+    if (video.paused) {
+      if (!promptShown && video.dataset.hasPlayed && !video.ended) {
+        console.warn(`${MODULE_ID} | video was paused while the GM is playing; resuming`);
+        video.play().catch(error => { if (error?.name === "NotAllowedError") this._showStartPrompt(true); });
+      }
+      return true;
+    }
+    // Stuck waiting for data for ~12 s: ask the server again from the current shared position.
+    if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      this.stalledChecks = (this.stalledChecks ?? 0) + 1;
+      if (this.stalledChecks >= 3) {
+        this.stalledChecks = 0;
+        const resumeAt = this._targetTime(state);
+        console.warn(`${MODULE_ID} | video stalled; re-requesting from ${resumeAt.toFixed(1)}s`);
+        video.currentTime = resumeAt;
+      }
+      return true;
+    }
+    this.stalledChecks = 0;
+    this.healAttempts = 0;
+    return false;
+  }
+
+  /** One GM (the active one) leads playback; any other GMs follow like players. */
+  _isLeader() {
+    return game.user.isGM && (game.users.activeGM ? game.users.activeGM.isSelf : true);
+  }
+
+  /** Broadcast the GM's actual playback position, so players follow the real video, not a theoretical clock. */
+  async _sendPosition(state) {
+    if (state.provider === "youtube" && this.player.getPlayerState?.() !== 1) return;
+    if (this.player instanceof HTMLVideoElement && this.player.paused) return;
+    const time = await this._currentTime(state);
+    if (!Number.isFinite(time)) return;
+    game.socket.emit(SOCKET, { type: "position", source: state.source, updatedAt: state.updatedAt, time, at: now() });
+  }
+
+  receivePosition(message) {
+    this.gmPosition = message;
+  }
+
+  /** Where the GM's video should be right now, from its latest report, or null if there is no usable report. */
+  _gmPosition(state) {
+    const report = this.gmPosition;
+    if (!state.playing || !report || report.source !== state.source || report.updatedAt !== state.updatedAt) return null;
+    const elapsed = (now() - report.at) / 1000;
+    if (!Number.isFinite(elapsed) || elapsed < -5 || elapsed > 30) return null;
+    return report.time + Math.max(0, elapsed);
+  }
+
+  _syncEmptyState(state) {
+    const empty = this.element?.querySelector("[data-empty-state]");
+    if (!empty) return;
+    const hasVideo = Boolean(state?.source);
+    empty.hidden = hasVideo;
+    empty.classList.toggle("is-hidden", hasVideo);
+  }
+
+  _bindEvents() {
+    const root = this.element;
+    root.querySelector("[data-gm-controls]")?.addEventListener("submit", event => {
+      event.preventDefault();
+      this.showVideo(new FormData(event.currentTarget).get("url"));
+    });
+    root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());
+    root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
+    root.querySelector('[data-action="restart"]')?.addEventListener("click", () => this.restart());
+    root.querySelector('[data-action="countdown"]')?.addEventListener("click", () => this.startCountdown());
+    root.querySelector('[data-action="stop"]')?.addEventListener("click", () => this.closeVideo());
+    root.querySelector('[data-action="start"]')?.addEventListener("click", () => this.startPlayback());
+    root.querySelectorAll('[data-action="fullscreen"]').forEach(button => button.addEventListener("click", () => this.toggleFullscreen()));
+  }
+
+  browseFiles() {
+    const input = this.element?.querySelector('[name="url"]');
+    const FilePickerClass = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
+    const current = input?.value && !/^https?:/i.test(input.value) ? input.value : "";
+    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; } }).render(true);
+  }
+
+  _destroyPlayer() {
+    const player = this.player;
+    if (player instanceof HTMLVideoElement) {
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+    } else {
+      Promise.resolve(player?.destroy?.()).catch(() => {});
+    }
+  }
+
+  _resetPlayer(target, force = false) {
+    if (!force && this.playerTarget === target) return;
+    this._destroyPlayer();
+    target?.replaceChildren();
+    this.player = null;
+    this.playerTarget = target;
+    this.loadedSource = "";
+    this.provider = "";
+    this.fallback = false;
+  }
+
+  /** Rendering and incoming state can both ask for a player at once; only build one at a time. */
+  _createPlayer() {
+    if (this.creating) return this.creating;
+    const started = this.pendingState;
+    this.creating = this._buildPlayer().finally(() => {
+      this.creating = null;
+      // If the GM switched videos while this player was being built, build again for the new one.
+      const latest = this.pendingState;
+      if (latest !== started && latest?.source && this.element && this.provider !== latest.provider) this._createPlayer();
+    });
+    return this.creating;
+  }
+
+  async _buildPlayer() {
+    const target = this.element?.querySelector("[data-player-target]");
+    if (!target) return;
+    const state = this.pendingState || getState();
+    const changed = this.provider !== state.provider || (this.fallback && this.loadedSource !== state.source);
+    this._resetPlayer(target, Boolean(this.player && changed));
+    if (this.player || !state.source) return;
+    try {
+      if (state.provider === "youtube") await this._createYoutubePlayer(target, state);
+      else if (state.provider === "vimeo") await this._createVimeoPlayer(target, state);
+      else if (VIDEO_PROVIDERS.has(state.provider)) this._createVideoPlayer(target, state);
+    } catch (error) {
+      console.error(`${MODULE_ID} |`, error);
+      ui.notifications.error(`OneShot Video could not load the ${PROVIDER_NAMES[state.provider] || "selected"} player.`);
+    }
+  }
+
+  async _createYoutubePlayer(target, state) {
+    const relayUrl = youtubeRelayUrl();
+    if (relayUrl) return this._createRelayYoutubePlayer(target, state, relayUrl);
+    const YT = await loadYoutubeApi();
+    const latest = this.pendingState || getState();
+    if (!this.element || this.player || latest.provider !== "youtube" || !latest.source) return;
+    const iframe = document.createElement("iframe");
+    const parameters = new URLSearchParams({ enablejsapi: "1", origin: window.location.origin, autoplay: "0", controls: "0", disablekb: "1", fs: "1", rel: "0", playsinline: "1" });
+    iframe.src = `https://www.youtube.com/embed/${state.source}?${parameters}`;
+    iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    iframe.title = "OneShot Video player";
+    target.replaceChildren(iframe);
+    this.provider = "youtube";
+    this.player = new YT.Player(iframe, {
+      events: {
+        onReady: () => this.applyState(this.pendingState || getState(), true),
+        onError: event => {
+          // YouTube refuses embeds on pages opened by a bare IP address (e.g. http://203.0.113.5:30000)
+          // with error 150/152/153, even for embeddable videos. A hostname works, even over http.
+          const host = window.location.hostname;
+          const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+          if (isIp && [101, 150, 152, 153].includes(event.data)) {
+            ui.notifications.error(`OneShot Video: YouTube blocks videos on pages opened by an IP address (${host}), and the automatic relay is turned off or unavailable. Join Foundry using a hostname instead (YouTube error ${event.data}).`, { permanent: true });
+          } else {
+            ui.notifications.error(`OneShot Video: YouTube rejected this embedded session (YouTube error ${event.data}).`);
+          }
+        }
+      }
+    });
+  }
+
+  _createRelayYoutubePlayer(target, state, relayUrl) {
+    const iframe = document.createElement("iframe");
+    const url = new URL(relayUrl, window.location.href);
+    url.searchParams.set("v", state.source);
+    iframe.src = url.href;
+    iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    iframe.allowFullscreen = true;
+    iframe.title = "OneShot Video player";
+    target.replaceChildren(iframe);
+    this.provider = "youtube";
+    this.player = new RelayYoutubePlayer(iframe, url.href, {
+      onReady: () => this.applyState(this.pendingState || getState(), true),
+      onError: event => ui.notifications.error(`OneShot Video: YouTube rejected this video (YouTube error ${event.data}).`),
+      onTimeout: () => ui.notifications.error(`OneShot Video: the YouTube relay at ${url.host} did not respond. Check the "YouTube relay page" module setting, or join Foundry using a hostname instead of an IP address.`, { permanent: true })
+    });
+  }
+
+  async _createVimeoPlayer(target, state) {
+    const Vimeo = await loadVimeoApi();
+    const latest = this.pendingState || getState();
+    if (!this.element || this.player || latest.provider !== "vimeo" || !latest.source) return;
+    const mount = document.createElement("div");
+    target.replaceChildren(mount);
+    this.provider = "vimeo";
+    this.loadedSource = state.source;
+    // transparent: false gives a solid black background (the default see-through one showed white bars).
+    // Hiding controls/title/byline only applies to videos from paid Vimeo accounts; the click shield in the
+    // template keeps the mouse away from Vimeo's controls for everyone else.
+    this.player = new Vimeo.Player(mount, {
+      url: state.source, autoplay: false, autopause: false, dnt: true, responsive: true,
+      controls: false, title: false, byline: false, portrait: false, keyboard: false, transparent: false
+    });
+    this.player.ready().then(() => this.applyState(this.pendingState || getState(), true)).catch(error => {
+      console.error(`${MODULE_ID} | Vimeo player`, error);
+      ui.notifications.error("OneShot Video: Vimeo could not load this link. For an unlisted Vimeo video, paste its full link including the privacy hash.");
+    });
+  }
+
+  _createVideoPlayer(target, state) {
+    const video = document.createElement("video");
+    video.playsInline = true;
+    video.preload = "auto";
+    video.controls = false;
+    video.disablePictureInPicture = true;
+    video.addEventListener("error", () => this._onVideoError(video));
+    video.addEventListener("playing", () => {
+      if (this.player !== video) return;
+      video.dataset.hasPlayed = "1";
+      this._showStartPrompt(false);
+    });
+    video.addEventListener("loadedmetadata", () => {
+      // Seek again once the duration is known, using the latest shared position.
+      if (this.player === video) this.applyState(this.pendingState || getState(), false);
+    });
+    target.replaceChildren(video);
+    this.provider = state.provider;
+    this.player = video;
+    this.loadedSource = "";
+    this._applyVideo(state, this._targetTime(state), true);
+  }
+
+  _onVideoError(video) {
+    if (this.player !== video || !video.getAttribute("src")) return;
+    // It already played, so the link works: this is a network hiccup mid-stream, which the periodic
+    // check repairs by reloading at the shared position. Don't switch to the unsynced viewer for it.
+    if (video.dataset.hasPlayed) return void console.warn(`${MODULE_ID} | video stream error mid-playback; will reload`, video.error);
+    const state = this.pendingState || getState();
+    const name = PROVIDER_NAMES[state.provider] || "the video host";
+    console.warn(`${MODULE_ID} | ${name} direct playback failed`, video.error, state.source);
+    if (state.embedUrl) return this._mountFallback(state);
+    const tips = {
+      drive: "Check that the file is shared as 'Anyone with the link' and is an MP4 (H.264/AAC).",
+      dropbox: "Check that the Dropbox link is a public share link and the file is an MP4.",
+      file: "Check that the link opens the video file itself (not a web page about it), that the file is public, and that it is an MP4 (H.264/AAC) or WebM."
+    };
+    ui.notifications.error(`OneShot Video: ${name} would not stream this video. ${tips[state.provider] || ""}`);
+  }
+
+  /** Show the host's own viewer page. It works more often but cannot be synchronized. */
+  _mountFallback(state) {
+    const target = this.playerTarget;
+    if (!target) return;
+    this._destroyPlayer();
+    const iframe = document.createElement("iframe");
+    iframe.src = state.embedUrl;
+    iframe.allow = "autoplay; encrypted-media; fullscreen";
+    iframe.allowFullscreen = true;
+    iframe.title = "OneShot Video player";
+    target.replaceChildren(iframe);
+    this.player = iframe;
+    this.provider = state.provider;
+    this.loadedSource = state.source;
+    this.fallback = true;
+    this._refreshControls(state);
+    ui.notifications.warn(`OneShot Video: ${PROVIDER_NAMES[state.provider]} would not stream the file directly, so its own viewer is shown instead. Press play inside the video; it will not stay in sync with the GM.`);
+  }
+
+  async setSharedState(state) {
+    // The world setting reaches every client through its onChange handler; no separate socket message,
+    // which previously made each client apply (and rebuild) the player twice per GM action.
+    await game.settings.set(MODULE_ID, "state", state);
+    this.applyState(state, false);
+    this._refreshControls(state);
+  }
+
+  async showVideo(url, playing = false) {
+    const source = sourceFromUrl(url);
+    if (source?.unsupported === "onedrive") {
+      return ui.notifications.warn("OneShot Video: OneDrive links can't be used, because Microsoft requires viewers to sign in. Use YouTube, Vimeo, Google Drive, a link to a video file (such as cloud storage), or Browse for a file in Foundry.", { permanent: true });
+    }
+    if (!source) return ui.notifications.warn("Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, or pick a file with Browse.");
+    await this.setSharedState({ ...source, time: 0, playing, updatedAt: now() });
+    if (source.provider === "drive") {
+      ui.notifications.info(`${PROVIDER_NAMES[source.provider]}: the file must be shared as 'Anyone with the link'. MP4 files work best.`);
+    }
+  }
+
+  async togglePlayback() {
+    const state = getState();
+    if (!state.source) return this.showVideo(this.element?.querySelector('[name="url"]')?.value || "", true);
+    // Call play() immediately while still in user-gesture context (before any await).
+    if (!state.playing) {
+      if (state.provider === "vimeo" && this.player?.play) this.player.play().catch(() => {});
+      if (this.player instanceof HTMLVideoElement) this.player.play().catch(() => {});
+    }
+    const time = await this._currentTime(state);
+    await this.setSharedState({ ...state, time, playing: !state.playing, updatedAt: now() });
+  }
+
+  async restart() {
+    const state = getState();
+    if (state.source) await this.setSharedState({ ...state, time: 0, updatedAt: now() });
+  }
+
+  /** Close the video and its window for the GM and every player (each client closes on the setting change). */
+  async closeVideo() {
+    await this.setSharedState(blankState());
+    this.close();
+  }
+
+  /**
+   * GM: count everyone down "3, 2, 1, Go" and start the video together. The moment of "Go" is a point on
+   * Foundry's shared server clock, so every client reaches it at the same instant however late the
+   * message arrived. Clients whose video is synchronized start automatically; clients showing a host's
+   * own viewer (no sync) are told to press play.
+   */
+  startCountdown() {
+    const state = getState();
+    if (!state.source) return;
+    const message = { type: "countdown", source: state.source, goAt: now() + COUNTDOWN_LEAD_MS };
+    game.socket.emit(SOCKET, message);
+    this.runCountdown(message);
+  }
+
+  runCountdown({ source, goAt }) {
+    this._clearCountdown();
+    const steps = [["3", -3000], ["2", -2000], ["1", -1000], ["go", 0]];
+    for (const [label, offset] of steps) {
+      const delay = goAt + offset - now();
+      // Skip steps that already passed (a late message); keep "go" if it is less than a second late.
+      if (delay < (label === "go" ? -1000 : -200)) continue;
+      this.countdownTimers.push(window.setTimeout(() => this._countdownStep(label, source), Math.max(0, delay)));
+    }
+  }
+
+  _countdownStep(label, source) {
+    const overlay = this.element?.querySelector("[data-countdown]");
+    const state = this.pendingState || getState();
+    if (label === "go") {
+      if (state.source !== source) return;
+      const synced = SYNC_PROVIDERS.has(state.provider) && !this.fallback && this.player;
+      if (synced) this._goPlayback(state);
+      label = synced ? "Go!" : "Press play";
+    }
+    if (!overlay) return;
+    const span = document.createElement("span");
+    span.textContent = label;
+    if (label === "Go!" || label === "Press play") span.classList.add("is-go");
+    overlay.replaceChildren(span);
+    span.addEventListener("animationend", () => span.remove(), { once: true });
+  }
+
+  /** At "Go": start this client's synchronized video; the leading GM also records it in the shared state. */
+  async _goPlayback(state) {
+    if (this.player instanceof HTMLVideoElement) this.player.play().catch(error => { if (error?.name === "NotAllowedError") this._showStartPrompt(true); });
+    else if (state.provider === "vimeo") Promise.resolve(this.player.play?.()).catch(error => { if (error?.name === "NotAllowedError") this._showStartPrompt(true); });
+    else if (state.provider === "youtube") this.player.playVideo?.();
+    if (this._isLeader() && !state.playing) {
+      const time = state.time;
+      await this.setSharedState({ ...state, time, playing: true, updatedAt: now() });
+    }
+  }
+
+  _clearCountdown() {
+    (this.countdownTimers ?? []).forEach(timer => window.clearTimeout(timer));
+    this.countdownTimers = [];
+    this.element?.querySelector("[data-countdown]")?.replaceChildren();
+  }
+
+  /**
+   * The "Click to start the video" prompt. Browsers block videos with sound from starting until the viewer
+   * has clicked the page; this click starts playback inside that gesture, at the GM's current position.
+   */
+  startPlayback() {
+    const state = getState();
+    this._showStartPrompt(false);
+    this.notStartedChecks = 0;
+    if (this.player instanceof HTMLVideoElement) this.player.play().catch(() => {});
+    else if (state.provider === "vimeo") Promise.resolve(this.player?.play?.()).catch(() => {});
+    else if (state.provider === "youtube") this.player?.playVideo?.();
+    this.applyState(state, false);
+  }
+
+  _showStartPrompt(show) {
+    const prompt = this.element?.querySelector('[data-action="start"]');
+    if (prompt) prompt.hidden = !show;
+  }
+
+  async _currentTime(state) {
+    try {
+      if (state.provider === "youtube") return this.player?.getCurrentTime?.() ?? state.time;
+      if (state.provider === "vimeo") return await this.player?.getCurrentTime?.() ?? state.time;
+      if (this.player instanceof HTMLVideoElement) return this.player.currentTime;
+    } catch (_) { /* Use the synchronized time when a provider is still loading. */ }
+    return this._targetTime(state);
+  }
+
+  /**
+   * Seconds since the GM's last action, or null when the timestamp can't be trusted: a negative or huge
+   * value means it was written with a different clock (an older cached copy of this module, or before the
+   * world was relaunched, which restarts Foundry's server clock).
+   */
+  _elapsed(state) {
+    if (!state.playing) return 0;
+    const elapsed = (now() - state.updatedAt) / 1000;
+    if (!Number.isFinite(elapsed) || elapsed < -5 || elapsed > 6 * 3600) return null;
+    return Math.max(0, elapsed);
+  }
+
+  _targetTime(state) {
+    return this._gmPosition(state) ?? state.time + (this._elapsed(state) ?? 0);
+  }
+
+  /**
+   * Decide whether to seek. Periodic drift corrections are limited to one every 12 seconds, so a player
+   * whose position can't be corrected (slow connection, odd clock) is never stuck in a seek loop.
+   */
+  _shouldSeek(current, target, force, periodic) {
+    if (force) { this.lastSeekAt = performance.now(); return true; }
+    const drift = Math.abs(current - target);
+    if (drift <= (periodic ? PERIODIC_DRIFT_LIMIT : DRIFT_LIMIT)) return false;
+    if (periodic) {
+      if (performance.now() - (this.lastSeekAt ?? -Infinity) < 12000) return false;
+      console.log(`${MODULE_ID} | correcting drift of ${drift.toFixed(1)}s (at ${current.toFixed(1)}s, expected ${target.toFixed(1)}s)`);
+    }
+    this.lastSeekAt = performance.now();
+    return true;
+  }
+
+  async applyState(state, force = false, periodic = false) {
+    this.pendingState = state;
+    this._syncEmptyState(state);
+    if (!state.playing || !state.source) { this._showStartPrompt(false); this.notStartedChecks = 0; }
+    if (!state.source) {
+      this.player?.stopVideo?.();
+      Promise.resolve(this.player?.pause?.()).catch(() => {});
+      if (this.fallback) this._resetPlayer(this.playerTarget, true);
+      this.loadedSource = "";
+      this._refreshControls(state);
+      return;
+    }
+    const changed = this.provider !== state.provider || (this.fallback && this.loadedSource !== state.source);
+    if (!this.player || changed) { await this._createPlayer(); return; }
+    const targetTime = this._targetTime(state);
+    if (state.provider === "youtube") return this._applyYoutube(state, targetTime, force, periodic);
+    if (state.provider === "vimeo") return this._applyVimeo(state, targetTime, force, periodic);
+    if (this.fallback) return this._refreshControls(state);
+    if (VIDEO_PROVIDERS.has(state.provider)) return this._applyVideo(state, targetTime, force, periodic);
+  }
+
+  _applyYoutube(state, targetTime, force, periodic = false) {
+    if (!this.player?.getPlayerState) return;
+    if (this.loadedSource !== state.source) {
+      this.loadedSource = state.source;
+      if (state.playing) this.player.loadVideoById({ videoId: state.source, startSeconds: targetTime });
+      else this.player.cueVideoById({ videoId: state.source, startSeconds: targetTime });
+    } else {
+      if (this._shouldSeek(this.player.getCurrentTime?.() || 0, targetTime, force, periodic)) this.player.seekTo(targetTime, true);
+      if (state.playing) this.player.playVideo(); else this.player.pauseVideo();
+    }
+    this._refreshControls(state);
+  }
+
+  async _applyVimeo(state, targetTime, force, periodic = false) {
+    try {
+      if (this.loadedSource !== state.source) {
+        this.loadedSource = state.source;
+        await this.player.loadVideo(state.source);
+      }
+      const current = await this.player.getCurrentTime();
+      if (this._shouldSeek(current, targetTime, force, periodic)) await this.player.setCurrentTime(targetTime);
+      if (state.playing) await this.player.play(); else await this.player.pause();
+    } catch (error) {
+      if (error?.name === "NotAllowedError") this._showStartPrompt(true);
+      else console.warn(`${MODULE_ID} | Vimeo sync`, error);
+    }
+    this._refreshControls(state);
+  }
+
+  _applyVideo(state, targetTime, force, periodic = false) {
+    const video = this.player;
+    if (!(video instanceof HTMLVideoElement)) return;
+    if (this.loadedSource !== state.source) {
+      this.loadedSource = state.source;
+      video.src = state.source;
+    }
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      const end = Number.isFinite(video.duration) ? Math.max(0, video.duration - 0.25) : targetTime;
+      const target = Math.min(targetTime, end);
+      if (this._shouldSeek(video.currentTime, target, force, periodic)) video.currentTime = target;
+    }
+    if (state.playing) {
+      video.play().catch(error => { if (error?.name === "NotAllowedError") this._showStartPrompt(true); });
+    } else {
+      video.pause();
+    }
+    this._refreshControls(state);
+  }
+
+  _refreshControls(state) {
+    const isSync = SYNC_PROVIDERS.has(state.provider) && !this.fallback;
+    const hasSource = Boolean(state.source);
+    // Shield the embedded YouTube/Vimeo players; never a host's fallback viewer, which needs clicks.
+    const shield = this.element?.querySelector("[data-shield]");
+    if (shield) shield.hidden = !(hasSource && isSync && (state.provider === "youtube" || state.provider === "vimeo"));
+    const button = this.element?.querySelector('[data-action="toggle-play"]');
+    const restartBtn = this.element?.querySelector('[data-action="restart"]');
+    if (button) {
+      button.hidden = !isSync && hasSource;
+      button.querySelector("i").className = `fas ${state.playing ? "fa-pause" : "fa-play"}`;
+      button.querySelector("[data-play-label]").textContent = state.playing ? "Pause" : "Play";
+    }
+    if (restartBtn) restartBtn.hidden = !isSync && hasSource;
+  }
+
+  toggleFullscreen() {
+    const root = this.element.querySelector(".oneshot-video");
+    if (document.fullscreenElement) document.exitFullscreen?.(); else root?.requestFullscreen?.();
+  }
+}
+
+/**
+ * Open the window, or bring it forward if it is already open. Re-rendering an open window replaces its
+ * DOM, which destroys and reloads the video player, so it is only rendered when it is not showing.
+ */
+function openPlayer() {
+  app ??= new OneShotVideoApp();
+  if (app.rendered) {
+    if (app.minimized) app.maximize();
+    app.bringToFront?.();
+  } else {
+    app.render({ force: true });
+  }
+  return app;
+}
+
+Hooks.once("init", () => {
+  game.settings.register(MODULE_ID, "state", {
+    name: "Current OneShot Video", scope: "world", config: false, type: Object, default: blankState(),
+    onChange: state => {
+      if (state.source || state.videoId) openPlayer().applyState(getState(), false);
+      // "Close video" closes the window for everyone.
+      else if (app?.rendered) { app.applyState(state, false); app.close(); }
+    }
+  });
+  game.settings.register(MODULE_ID, "youtubeRelay", {
+    name: "YouTube relay page",
+    hint: "YouTube refuses to play videos on pages opened by an IP address (error 150). When players join by IP, OneShot Video plays YouTube through a small relay page hosted on the web. Leave blank to use the built-in relay, type off to disable it, or enter the address of your own copy of relay/youtube.html.",
+    scope: "world", config: true, type: String, default: ""
+  });
+});
+
+Hooks.once("ready", () => {
+  game.modules.get(MODULE_ID).api = { open: openPlayer, parse: sourceFromUrl, relayUrl: youtubeRelayUrl };
+  // Only lightweight GM position reports travel by socket; video changes go through the world setting.
+  game.socket.on(SOCKET, message => {
+    if (message?.type === "position") app?.receivePosition(message);
+    else if (message?.type === "countdown" && getState().source === message.source) openPlayer().runCountdown(message);
+  });
+  if (getState().source) openPlayer();
+});
+
+Hooks.on("getSceneControlButtons", controls => {
+  const tool = { name: "oneshot-video", title: "OneShot Video", icon: "fas fa-film", visible: true, button: true, onChange: openPlayer };
+  if (Array.isArray(controls)) controls.find(control => control.name === "token")?.tools.push(tool);
+  else { const token = controls.token || controls.tokens; if (token?.tools) token.tools[tool.name] = tool; }
+});
