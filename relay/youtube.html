@@ -6,6 +6,11 @@
   real hostname (Foundry itself serves .html files as plain text, so it can't host it), and
   this page hosts the YouTube player and relays commands and status to the module with
   postMessage. It is static and has no settings; publish it anywhere that serves HTML.
+
+  Origin binding (idea adapted from JeffreyCA/yt-embed-wrapper, MIT): the first command from the
+  parent window binds this page to that window's origin. After that, commands from any other
+  origin are ignored and status/errors are posted only to the bound origin. Only the initial
+  "ready" message (and errors before binding) use "*", since the parent's origin isn't known yet.
 -->
 <html lang="en">
 <head>
@@ -26,11 +31,14 @@
   const COMMANDS = new Set(["playVideo", "pauseVideo", "seekTo", "loadVideoById", "cueVideoById", "mute", "unMute", "setVolume"]);
   let player = null;
   let ready = false;
+  let owner = null; // origin of the parent page, set by its first command
   const queue = [];
 
-  const send = message => window.parent.postMessage({ oneshotRelay: true, ...message }, "*");
+  const send = (message, target = owner) => {
+    if (target) window.parent.postMessage({ oneshotRelay: true, ...message }, target);
+  };
   const status = () => {
-    if (!ready) return;
+    if (!ready || !owner) return;
     send({ type: "status", state: player.getPlayerState(), time: player.getCurrentTime() || 0, duration: player.getDuration() || 0 });
   };
   const run = ({ method, args }) => {
@@ -42,6 +50,10 @@
 
   window.addEventListener("message", event => {
     if (event.source !== window.parent || !event.data?.oneshotRelay || event.data.type !== "command") return;
+    // "null" is an opaque origin (sandboxed or file: page); replies to it need "*".
+    const origin = event.origin === "null" ? "*" : event.origin;
+    if (owner === null) owner = origin;
+    else if (origin !== owner) return;
     run(event.data);
   });
 
@@ -58,12 +70,12 @@
       events: {
         onReady: () => {
           ready = true;
-          send({ type: "ready" });
+          send({ type: "ready" }, "*");
           queue.splice(0).forEach(run);
           status();
         },
         onStateChange: status,
-        onError: event => send({ type: "error", code: event.data })
+        onError: event => send({ type: "error", code: event.data }, owner || "*")
       }
     });
   };
@@ -72,7 +84,7 @@
   setInterval(status, 500);
   const script = document.createElement("script");
   script.src = "https://www.youtube.com/iframe_api";
-  script.onerror = () => send({ type: "error", code: "api" });
+  script.onerror = () => send({ type: "error", code: "api" }, owner || "*");
   document.head.appendChild(script);
 })();
 </script>
