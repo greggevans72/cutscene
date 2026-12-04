@@ -93,7 +93,21 @@ function getState() {
   if (!saved.provider && saved.source) saved.provider = "youtube";
   // Convert earlier Drive state, which stored only the file ID and played through an iframe.
   if (saved.provider === "drive" && saved.source && !/^https?:/i.test(saved.source)) Object.assign(saved, driveSource(saved.source, saved.videoUrl));
+  // A video left playing when the world shut down: its timestamp is too old to trust, so treat it as
+  // paused where it was instead of starting it by itself for everyone who logs in.
+  if (saved.playing && elapsedSince(saved.updatedAt) === null) saved.playing = false;
   return foundry.utils.mergeObject(blankState(), saved);
+}
+
+/**
+ * Seconds since `updatedAt` on the server clock, or null when the timestamp can't be trusted: a negative or
+ * huge value means it was written with a different clock (an older cached copy of this module, or before
+ * the world was relaunched, which restarts Foundry's server clock).
+ */
+function elapsedSince(updatedAt) {
+  const elapsed = (now() - updatedAt) / 1000;
+  if (!Number.isFinite(elapsed) || elapsed < -5 || elapsed > 6 * 3600) return null;
+  return Math.max(0, elapsed);
 }
 
 /**
@@ -724,16 +738,9 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     return this._targetTime(state);
   }
 
-  /**
-   * Seconds since the GM's last action, or null when the timestamp can't be trusted: a negative or huge
-   * value means it was written with a different clock (an older cached copy of this module, or before the
-   * world was relaunched, which restarts Foundry's server clock).
-   */
+  /** Seconds since the GM's last action while playing, or null when the timestamp can't be trusted. */
   _elapsed(state) {
-    if (!state.playing) return 0;
-    const elapsed = (now() - state.updatedAt) / 1000;
-    if (!Number.isFinite(elapsed) || elapsed < -5 || elapsed > 6 * 3600) return null;
-    return Math.max(0, elapsed);
+    return state.playing ? elapsedSince(state.updatedAt) : 0;
   }
 
   _targetTime(state) {
@@ -879,13 +886,18 @@ Hooks.once("init", () => {
   });
 });
 
-Hooks.once("ready", () => {
+Hooks.once("ready", async () => {
   game.modules.get(MODULE_ID).api = { open: openPlayer, parse: sourceFromUrl, relayUrl: youtubeRelayUrl };
   // Only lightweight GM position reports travel by socket; video changes go through the world setting.
   game.socket.on(SOCKET, message => {
     if (message?.type === "position") app?.receivePosition(message);
     else if (message?.type === "countdown" && getState().source === message.source) openPlayer().runCountdown(message);
   });
+  // Store the paused state getState() reports for a video left playing at shutdown, so the GM's next Play
+  // starts from where it stopped and clients that load later read a plain paused state.
+  if (game.users.activeGM?.isSelf && game.settings.get(MODULE_ID, "state")?.playing && !getState().playing) {
+    await game.settings.set(MODULE_ID, "state", { ...getState(), updatedAt: now() });
+  }
   if (getState().source) openPlayer();
 });
 
