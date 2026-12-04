@@ -273,9 +273,11 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
   async _preClose(options) {
     await super._preClose?.(options);
     // Save now rather than wait for the typing debounce, in case the window closes right after an edit.
-    // (_onClose is too late: the window's DOM has already been removed by then.)
+    // (_onClose is too late: the window's DOM has already been removed by then.) Only an edited box is
+    // saved, so a window left open on another computer can't overwrite a newer link when it closes.
     const draft = this.element?.querySelector('[name="url"]')?.value;
-    if (typeof draft === "string") await saveDraftUrl(draft);
+    if (this._draftEdited && typeof draft === "string") await saveDraftUrl(draft);
+    this._draftEdited = false;
   }
 
   _onClose(options) {
@@ -407,8 +409,9 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.showVideo(new FormData(event.currentTarget).get("url"));
     });
     const urlInput = root.querySelector('[name="url"]');
-    urlInput?.addEventListener("input", () => this._saveDraftSoon(urlInput.value));
-    urlInput?.addEventListener("change", () => saveDraftUrl(urlInput.value));
+    this._draftEdited = false;
+    urlInput?.addEventListener("input", () => { this._draftEdited = true; this._saveDraftSoon(urlInput.value); });
+    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); });
     root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());
     root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
     root.querySelector('[data-action="restart"]')?.addEventListener("click", () => this.restart());
@@ -894,11 +897,12 @@ Hooks.once("ready", async () => {
     else if (message?.type === "countdown" && getState().source === message.source) openPlayer().runCountdown(message);
   });
   // Store the paused state getState() reports for a video left playing at shutdown, so the GM's next Play
-  // starts from where it stopped and clients that load later read a plain paused state.
+  // starts from where it stopped and clients that load later read a plain paused state. The setting's
+  // onChange opens the window then; opening it again here would start a second render while the first is
+  // still building the player, leaving YouTube/Vimeo inside a detached element (a blank window).
   if (game.users.activeGM?.isSelf && game.settings.get(MODULE_ID, "state")?.playing && !getState().playing) {
     await game.settings.set(MODULE_ID, "state", { ...getState(), updatedAt: now() });
-  }
-  if (getState().source) openPlayer();
+  } else if (getState().source) openPlayer();
 });
 
 Hooks.on("getSceneControlButtons", controls => {
