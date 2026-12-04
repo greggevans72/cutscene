@@ -861,14 +861,18 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
 /**
  * Open the window, or bring it forward if it is already open. Re-rendering an open window replaces its
  * DOM, which destroys and reloads the video player, so it is only rendered when it is not showing.
+ * `rendered` stays false until a render finishes, so a call during the first render (a state change
+ * arriving while the window opens) must not start a second one: it would replace the element the first
+ * render is still building a YouTube/Vimeo player into, leaving a blank window.
  */
+let opening = null;
 function openPlayer() {
   app ??= new OneShotVideoApp();
   if (app.rendered) {
     if (app.minimized) app.maximize();
     app.bringToFront?.();
   } else {
-    app.render({ force: true });
+    opening ??= app.render({ force: true }).finally(() => { opening = null; });
   }
   return app;
 }
