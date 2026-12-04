@@ -96,6 +96,23 @@ function getState() {
   return foundry.utils.mergeObject(blankState(), saved);
 }
 
+/**
+ * The GM's link box remembers what was typed, pasted or browsed, saved on the GM's own user so it follows
+ * them across restarts and computers without being shown to players (unlike the world setting above).
+ */
+function getDraftUrl() {
+  if (!game.user.isGM) return "";
+  return String(game.user.getFlag(MODULE_ID, "draftUrl") ?? "");
+}
+
+async function saveDraftUrl(text) {
+  if (!game.user.isGM) return;
+  const value = String(text ?? "").trim();
+  if (value === getDraftUrl()) return;
+  if (value) await game.user.setFlag(MODULE_ID, "draftUrl", value);
+  else await game.user.unsetFlag(MODULE_ID, "draftUrl");
+}
+
 /** Accept a pasted <iframe ...> embed snippet as well as a plain link. */
 function extractUrl(value) {
   const text = String(value ?? "").trim();
@@ -215,6 +232,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.fallback = false;
     this.pendingState = null;
     this.driftTimer = null;
+    this._saveDraftSoon = foundry.utils.debounce(text => saveDraftUrl(text), 500);
   }
 
   async _prepareContext() {
@@ -222,7 +240,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     return {
       isGM: game.user.isGM,
       hasVideo: Boolean(state.source),
-      videoUrl: state.videoUrl,
+      // Before a draft has been saved (first use after upgrading), show the current video's link as before.
+      videoUrl: game.user.isGM ? (getDraftUrl() || state.videoUrl) : "",
       playLabel: state.playing ? "Pause" : "Play",
       playIcon: state.playing ? "fa-pause" : "fa-play"
     };
@@ -235,6 +254,14 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this._refreshControls(renderState);
     this._createPlayer();
     this.driftTimer ??= window.setInterval(() => this._checkDrift(), DRIFT_CHECK_MS);
+  }
+
+  async _preClose(options) {
+    await super._preClose?.(options);
+    // Save now rather than wait for the typing debounce, in case the window closes right after an edit.
+    // (_onClose is too late: the window's DOM has already been removed by then.)
+    const draft = this.element?.querySelector('[name="url"]')?.value;
+    if (typeof draft === "string") await saveDraftUrl(draft);
   }
 
   _onClose(options) {
@@ -365,6 +392,9 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       event.preventDefault();
       this.showVideo(new FormData(event.currentTarget).get("url"));
     });
+    const urlInput = root.querySelector('[name="url"]');
+    urlInput?.addEventListener("input", () => this._saveDraftSoon(urlInput.value));
+    urlInput?.addEventListener("change", () => saveDraftUrl(urlInput.value));
     root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());
     root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
     root.querySelector('[data-action="restart"]')?.addEventListener("click", () => this.restart());
@@ -378,7 +408,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const input = this.element?.querySelector('[name="url"]');
     const FilePickerClass = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
     const current = input?.value && !/^https?:/i.test(input.value) ? input.value : "";
-    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; } }).render(true);
+    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); } }).render(true);
   }
 
   _destroyPlayer() {
@@ -578,6 +608,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     if (!source) return ui.notifications.warn("Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, or pick a file with Browse.");
     await this.setSharedState({ ...source, time: 0, playing, updatedAt: now() });
+    await saveDraftUrl(String(url ?? ""));
     if (source.provider === "drive") {
       ui.notifications.info(`${PROVIDER_NAMES[source.provider]}: the file must be shared as 'Anyone with the link'. MP4 files work best.`);
     }

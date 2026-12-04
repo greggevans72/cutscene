@@ -37,13 +37,13 @@ Then enable **OneShot Video** in your world under **Game Settings**, then **Mana
 ## Using it (GM)
 
 1. Click the **film icon** in the **Token** controls on the left to open the OneShot Video window.
-2. Paste a video link into **Video link**, or click the **folder** button to pick a video file from Foundry's file browser.
+2. Paste a video link into **Video link**, or click the **folder** button to pick a video file from Foundry's file browser. The box remembers the link, even after you close the window or the game, so you can paste it ahead of time and show it when you're ready. Only you see it.
 3. Click **Show players**. The video opens on every player's screen, paused at the start.
 4. Use the controls:
    - **Play / Pause:** everyone plays or pauses together.
    - **Restart:** everyone goes back to the beginning.
    - **Countdown:** shows 3, 2, 1 to everyone, then starts the video.
-   - **Close video:** ends the video and closes the window for everyone.
+   - **Close video:** ends the video and closes the window for everyone. The link stays in your box.
    - **Fullscreen:** the button at the far right.
 
 Players don't need to do anything. The window opens for them on its own. If their browser blocks the video, they'll see **Click to start the video**.
