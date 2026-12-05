@@ -33,6 +33,11 @@
   let ready = false;
   let owner = null; // origin of the parent page, set by its first command
   const queue = [];
+  let captions = null; // the table's CC setting, once the module has sent it (older modules never do)
+  const applyCaptions = () => {
+    if (!ready || captions === null) return;
+    if (captions) player.loadModule("captions"); else player.unloadModule("captions");
+  };
 
   const send = (message, target = owner) => {
     if (target) window.parent.postMessage({ cutsceneRelay: true, ...message }, target);
@@ -42,6 +47,7 @@
     send({ type: "status", state: player.getPlayerState(), time: player.getCurrentTime() || 0, duration: player.getDuration() || 0 });
   };
   const run = ({ method, args }) => {
+    if (method === "setCaptions") { captions = Boolean(Array.isArray(args) && args[0]); return void applyCaptions(); }
     if (!COMMANDS.has(method)) return;
     if (!ready) return void queue.push({ method, args });
     player[method](...(Array.isArray(args) ? args : []));
@@ -72,9 +78,12 @@
           ready = true;
           send({ type: "ready" }, "*");
           queue.splice(0).forEach(run);
+          applyCaptions();
           status();
         },
-        onStateChange: status,
+        // YouTube switches captions on by itself when it loads its captions module or starts playing.
+        onApiChange: () => setTimeout(applyCaptions, 0),
+        onStateChange: event => { status(); if (event.data === 1) setTimeout(applyCaptions, 300); },
         onError: event => send({ type: "error", code: event.data }, owner || "*")
       }
     });

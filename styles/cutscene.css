@@ -91,7 +91,8 @@ li.is-in-box .cutscene__history-tag { display: inline; }
 .cutscene__history-foot .cutscene__history-yes { background: #7d251b; border-color: #b64132; }
 .cutscene__history-foot.is-asking .cutscene__history-clear { display: none; }
 .cutscene__history-foot.is-asking .cutscene__history-confirm { display: flex; }
-.cutscene button[data-action="history"].is-on { color: #fff; background: #4a2420; border-color: #b64132; }
+.cutscene button[data-action="captions"][hidden] { display: none; }
+.cutscene button[data-action="history"].is-on, .cutscene button[data-action="captions"].is-on { color: #fff; background: #4a2420; border-color: #b64132; }
 .cutscene input[name="url"] { transition: background-color .6s; }
 .cutscene input[name="url"].is-flash { background: #3a2622; transition: none; }
 @media (prefers-reduced-motion: reduce) {

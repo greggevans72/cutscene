@@ -12,6 +12,7 @@ Built for cutscenes, opening crawls, and recap videos. No playlists, no searchin
 
 - **Synced playback** for YouTube, Vimeo, Google Drive, and direct video links. Players who fall behind or reload are caught up automatically.
 - **Countdown:** a big 3, 2, 1 on everyone's screen; synced videos start together on "Go!".
+- **Captions off by default,** with a **CC** button to turn them on for everyone.
 - **Works for players joining by IP address.** YouTube normally refuses to play on a Foundry page opened as `http://123.45.67.89:30000`; Cutscene handles this for you.
 - **Click to start:** if a player's browser blocks the video from starting with sound, they get a big button to start it at the GM's position.
 - **Close video** closes the window for everyone.
@@ -45,6 +46,7 @@ Then enable **Cutscene** in your world under **Game Settings**, then **Manage Mo
    - **Play / Pause:** everyone plays or pauses together.
    - **Restart:** everyone goes back to the beginning.
    - **Countdown:** shows 3, 2, 1 to everyone, then starts the video.
+   - **CC:** turns captions on or off for everyone, for YouTube and Vimeo videos that have them. Captions start off for every video.
    - **Close video:** ends the video and closes the window for everyone. The link stays in your box.
    - **Fullscreen:** the button at the far right.
 

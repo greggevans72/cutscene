@@ -3,6 +3,7 @@ import {
   formatUsedDate, panelPlacement, lookupVideoInfo
 } from "./history.js";
 import { previewStateFor, isTableVideo, togglePreview, restartPreview, transportLabels } from "./preview.js";
+import { captionsControl, toggleCaptions } from "./captions.js";
 
 const MODULE_ID = "cutscene";
 const SOCKET = `module.${MODULE_ID}`;
@@ -82,6 +83,8 @@ class RelayYoutubePlayer {
   stopVideo() { this._send("pauseVideo"); }
   loadVideoById(options) { this._send("loadVideoById", options); }
   cueVideoById(options) { this._send("cueVideoById", options); }
+  /** The relay page turns captions on or off itself, and keeps them that way when YouTube changes them. */
+  setCaptions(on) { this._send("setCaptions", on); }
   destroy() { window.clearTimeout(this._timeout); window.removeEventListener("message", this._listener); }
 }
 
@@ -740,6 +743,7 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
     root.querySelector('[data-action="restart"]')?.addEventListener("click", () => this.restart());
     root.querySelector('[data-action="countdown"]')?.addEventListener("click", () => this.startCountdown());
+    root.querySelector('[data-action="captions"]')?.addEventListener("click", () => this.toggleCaptions());
     root.querySelector('[data-action="stop"]')?.addEventListener("click", () => this.closeVideo());
     root.querySelector('[data-action="start"]')?.addEventListener("click", () => this.startPlayback());
     root.querySelector('[data-action="preview-back"]')?.addEventListener("click", () => this.endPreview());
@@ -828,6 +832,10 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.player = new YT.Player(iframe, {
       events: {
         onReady: () => this.applyState(this.pendingState || getState(), true),
+        // YouTube switches captions on by itself (the viewer's own settings, or the video's) when it loads
+        // its captions module or starts playing; put the table's setting back each time.
+        onApiChange: () => window.setTimeout(() => this._syncCaptions(true), 0),
+        onStateChange: event => { if (event.data === 1) window.setTimeout(() => this._syncCaptions(true), 300); },
         onError: event => {
           // YouTube refuses embeds on pages opened by a bare IP address (e.g. http://203.0.113.5:30000)
           // with error 150/152/153, even for embeddable videos. A hostname works, even over http.
@@ -1193,6 +1201,15 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   _refreshControls(state) {
+    this._syncCaptions();
+    const cc = this.element?.querySelector('[data-action="captions"]');
+    if (cc) {
+      const control = captionsControl(state, getState(), this.fallback);
+      cc.hidden = control.hidden;
+      cc.disabled = control.disabled;
+      cc.classList.toggle("is-on", control.pressed);
+      cc.setAttribute("aria-pressed", String(control.pressed));
+    }
     const isSync = SYNC_PROVIDERS.has(state.provider) && !this.fallback;
     const hasSource = Boolean(state.source);
     // Shield the embedded YouTube/Vimeo players; never a host's fallback viewer, which needs clicks.
@@ -1211,6 +1228,43 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const label = restartBtn.querySelector("[data-restart-label]");
       if (label) label.textContent = labels.restart;
     }
+  }
+
+  /** CC for the whole table: saved in the shared state, so every screen (and a GM's preview) follows it. */
+  async toggleCaptions() {
+    const state = getState();
+    if (!state.source) return;
+    await this.setSharedState(toggleCaptions(state));
+    this._refreshControls(this.preview ?? getState());
+  }
+
+  /**
+   * Show or hide captions in this window's player to match the table's setting. Captions start off for every
+   * video (a new video's state has no `captions`). `force` re-applies after YouTube changed them by itself.
+   */
+  _syncCaptions(force = false) {
+    const player = this.player;
+    if (!player || this.fallback) return;
+    const on = Boolean(getState().captions);
+    const key = `${this.provider}|${this.loadedSource}|${on}`;
+    if (!force && this._captionsPlayer === player && this._captionsKey === key) return;
+    if (this.provider === "youtube") {
+      if (player instanceof RelayYoutubePlayer) {
+        if (!player.ready) return;
+        player.setCaptions(on);
+      } else {
+        if (typeof player.loadModule !== "function") return;
+        if (on) player.loadModule("captions"); else player.unloadModule("captions");
+      }
+    } else if (this.provider === "vimeo" && typeof player.getTextTracks === "function") {
+      (async () => {
+        if (!on) return player.disableTextTrack();
+        const [track] = await player.getTextTracks();
+        if (track) await player.enableTextTrack(track.language, track.kind);
+      })().catch(error => console.warn(`${MODULE_ID} | Vimeo captions`, error));
+    } else return;
+    this._captionsPlayer = player;
+    this._captionsKey = key;
   }
 
   toggleFullscreen() {
