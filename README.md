@@ -48,7 +48,7 @@ Then enable **OneShot Video** in your world under **Game Settings**, then **Mana
 
 ### History
 
-Click the **clock** button next to the folder button to open your History beside the window. Every video you show, paste, or pick with the folder button is saved there, with its title and thumbnail for YouTube and Vimeo. Click one to put its link back in the box; it isn't shown to players until you click **Show players**. The **✕** on a video removes it, and **Clear history** clears them all. It keeps your last 50 videos, and only you see it.
+Click the **clock** button next to the folder button to open your History beside the window. Every video you show, paste, or pick with the folder button is saved there, with its title and thumbnail for YouTube and Vimeo. Click one to preview it in your own window, paused at the start: a red banner says players don't see it, and nothing changes for the table. **Play preview** lets you watch some of it, **Back to the table's video** returns to what the table is watching, and **Show players** shows it to everyone. The **✕** on a video removes it, and **Clear history** clears them all. It keeps your last 50 videos, and only you see it.
 
 Players don't need to do anything. The window opens for them on its own. If their browser blocks the video, they'll see **Click to start the video**.
 
