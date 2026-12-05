@@ -487,6 +487,9 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const source = sourceFromUrl(entry?.url ?? "");
     if (!source || source.unsupported) return;
     if (isTableVideo(source, getState())) return this.endPreview();
+    // A countdown still running for the table: stop showing it, but still record "playing" at Go.
+    const countdown = this.countdown?.goAt > now() ? this.countdown : null;
+    if (countdown) { this._clearCountdown(); this.recordCountdownStart(countdown); }
     this.preview = previewStateFor(source, now());
     this.refreshPreviewUi();
     this.applyState(this.preview, true);
@@ -586,6 +589,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) {
     super._onClose?.(options);
+    // Forget a preview completely, so reopening shows the table's video and not an unmarked preview.
+    if (this.preview) this.pendingState = null;
     this.preview = null;
     this.historyDock?.remove();
     this.historyDock = null;
@@ -1019,6 +1024,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   runCountdown({ source, goAt }) {
     this._clearCountdown();
+    this.countdown = { source, goAt };
     const steps = [["3", -3000], ["2", -2000], ["1", -1000], ["go", 0]];
     for (const [label, offset] of steps) {
       const delay = goAt + offset - now();
@@ -1059,6 +1065,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
   _clearCountdown() {
     (this.countdownTimers ?? []).forEach(timer => window.clearTimeout(timer));
     this.countdownTimers = [];
+    this.countdown = null;
     this.element?.querySelector("[data-countdown]")?.replaceChildren();
   }
 
@@ -1067,7 +1074,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
    * has clicked the page; this click starts playback inside that gesture, at the GM's current position.
    */
   startPlayback() {
-    const state = getState();
+    const state = this.preview ?? getState();
     this._showStartPrompt(false);
     this.notStartedChecks = 0;
     if (this.player instanceof HTMLVideoElement) this.player.play().catch(() => {});
@@ -1236,7 +1243,11 @@ Hooks.once("init", () => {
     name: "Current OneShot Video", scope: "world", config: false, type: Object, default: blankState(),
     onChange: state => {
       // A previewing GM keeps the preview; Back reads the table's latest state from the setting.
-      if (app?.preview) return void app.refreshPreviewUi();
+      // If the table is now showing the previewed video (another GM), the preview is over.
+      if (app?.preview) {
+        if (!isTableVideo(app.preview, state)) return void app.refreshPreviewUi();
+        app._clearPreview();
+      }
       if (state.source || state.videoId) openPlayer().applyState(getState(), false);
       // "Close video" closes the window for everyone.
       else if (app?.rendered) { app.applyState(state, false); app.close(); }
