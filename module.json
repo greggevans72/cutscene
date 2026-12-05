@@ -1,6 +1,6 @@
 {
-  "id": "oneshot-video",
-  "title": "OneShot Video",
+  "id": "cutscene",
+  "title": "Cutscene",
   "description": "Show one video to everyone at the table, kept in sync: YouTube, Vimeo, Google Drive, a video file link (such as cloud storage), or a video file hosted by Foundry. Includes a 3-2-1 countdown, and works for players who join by IP address.",
   "version": "0.2.2",
   "authors": [
@@ -10,12 +10,12 @@
     "minimum": "14",
     "verified": "14"
   },
-  "esmodules": ["scripts/oneshot-video.js"],
-  "styles": ["styles/oneshot-video.css"],
+  "esmodules": ["scripts/cutscene.js"],
+  "styles": ["styles/cutscene.css"],
   "socket": true,
-  "url": "https://github.com/greggevans72/oneshot-video",
-  "manifest": "https://github.com/greggevans72/oneshot-video/releases/latest/download/module.json",
-  "download": "https://github.com/greggevans72/oneshot-video/releases/download/v0.2.2/module.zip",
-  "readme": "https://github.com/greggevans72/oneshot-video#readme",
-  "bugs": "https://github.com/greggevans72/oneshot-video/issues"
+  "url": "https://github.com/greggevans72/cutscene",
+  "manifest": "https://github.com/greggevans72/cutscene/releases/latest/download/module.json",
+  "download": "https://github.com/greggevans72/cutscene/releases/download/v0.2.2/module.zip",
+  "readme": "https://github.com/greggevans72/cutscene#readme",
+  "bugs": "https://github.com/greggevans72/cutscene/issues"
 }

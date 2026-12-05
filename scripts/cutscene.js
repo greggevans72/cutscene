@@ -4,7 +4,7 @@ import {
 } from "./history.js";
 import { previewStateFor, isTableVideo, togglePreview, restartPreview, transportLabels } from "./preview.js";
 
-const MODULE_ID = "oneshot-video";
+const MODULE_ID = "cutscene";
 const SOCKET = `module.${MODULE_ID}`;
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -31,10 +31,10 @@ function now() {
 /**
  * A copy of relay/youtube.html published on a static web host with a real hostname (it can't be served by
  * Foundry: Foundry serves every .html file in its data folders as plain text with scripts blocked).
- * Published with GitHub Pages from the greggevans72/oneshot-video repository; the world setting
+ * Published with GitHub Pages from the greggevans72/cutscene repository; the world setting
  * "youtubeRelay" can override it.
  */
-const DEFAULT_YOUTUBE_RELAY = "https://greggevans72.github.io/oneshot-video/relay/youtube.html";
+const DEFAULT_YOUTUBE_RELAY = "https://greggevans72.github.io/cutscene/relay/youtube.html";
 
 /**
  * YouTube refuses embeds on pages opened by a bare IP address (error 150/153), but it only checks the
@@ -60,7 +60,7 @@ class RelayYoutubePlayer {
     this.reportedAt = performance.now();
     this.ready = false;
     this._listener = event => {
-      if (event.source !== iframe.contentWindow || !event.data?.oneshotRelay) return;
+      if (event.source !== iframe.contentWindow || !event.data?.cutsceneRelay) return;
       const data = event.data;
       if (data.type === "ready") { this.ready = true; window.clearTimeout(this._timeout); onReady?.(); }
       else if (data.type === "status") { this.state = data.state; this.time = data.time; this.reportedAt = performance.now(); }
@@ -71,7 +71,7 @@ class RelayYoutubePlayer {
   }
 
   _send(method, ...args) {
-    this.iframe.contentWindow?.postMessage({ oneshotRelay: true, type: "command", method, args }, this.origin);
+    this.iframe.contentWindow?.postMessage({ cutsceneRelay: true, type: "command", method, args }, this.origin);
   }
 
   getPlayerState() { return this.state; }
@@ -261,7 +261,7 @@ function loadScript(id, src, ready) {
 async function loadYoutubeApi() {
   if (window.YT?.Player) return window.YT;
   if (!youtubeApi) {
-    youtubeApi = loadScript("oneshot-video-youtube-api", "https://www.youtube.com/iframe_api", () => window.YT?.Player ? window.YT : null)
+    youtubeApi = loadScript("cutscene-youtube-api", "https://www.youtube.com/iframe_api", () => window.YT?.Player ? window.YT : null)
       .catch(error => { youtubeApi = null; throw error; });
   }
   return youtubeApi;
@@ -270,16 +270,16 @@ async function loadYoutubeApi() {
 async function loadVimeoApi() {
   if (window.Vimeo?.Player) return window.Vimeo;
   if (!vimeoApi) {
-    vimeoApi = loadScript("oneshot-video-vimeo-api", "https://player.vimeo.com/api/player.js", () => window.Vimeo?.Player ? window.Vimeo : null)
+    vimeoApi = loadScript("cutscene-vimeo-api", "https://player.vimeo.com/api/player.js", () => window.Vimeo?.Player ? window.Vimeo : null)
       .catch(error => { vimeoApi = null; throw error; });
   }
   return vimeoApi;
 }
 
-class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
+class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
-    id: "oneshot-video-app", tag: "div",
-    window: { title: "OneShot Video", icon: "fas fa-film", resizable: true, minimizable: true },
+    id: "cutscene-app", tag: "div",
+    window: { title: "Cutscene", icon: "fas fa-film", resizable: true, minimizable: true },
     position: { width: 720, height: 500 }, actions: {}
   };
 
@@ -348,21 +348,21 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
   _buildHistory() {
     this.historyDock?.remove();
     const dock = document.createElement("div");
-    dock.className = "oneshot-video__history-dock";
+    dock.className = "cutscene__history-dock";
     dock.inert = true;
     dock.innerHTML = `
-      <aside class="oneshot-video__history" aria-label="History">
-        <header class="oneshot-video__history-head">
+      <aside class="cutscene__history" aria-label="History">
+        <header class="cutscene__history-head">
           <strong>History</strong><span data-history-count></span>
-          <button type="button" class="oneshot-video__history-close" data-history-close title="Close history"><i class="fas fa-xmark"></i></button>
+          <button type="button" class="cutscene__history-close" data-history-close title="Close history"><i class="fas fa-xmark"></i></button>
         </header>
-        <ul class="oneshot-video__history-list" data-history-list></ul>
-        <p class="oneshot-video__history-empty">Videos you show or paste will appear here.</p>
-        <footer class="oneshot-video__history-foot" data-history-foot>
-          <button type="button" class="oneshot-video__history-clear" data-history-clear><i class="fas fa-trash-can"></i> Clear history</button>
-          <div class="oneshot-video__history-confirm">
+        <ul class="cutscene__history-list" data-history-list></ul>
+        <p class="cutscene__history-empty">Videos you show or paste will appear here.</p>
+        <footer class="cutscene__history-foot" data-history-foot>
+          <button type="button" class="cutscene__history-clear" data-history-clear><i class="fas fa-trash-can"></i> Clear history</button>
+          <div class="cutscene__history-confirm">
             <span data-history-ask></span>
-            <button type="button" class="oneshot-video__history-yes" data-history-yes>Clear</button>
+            <button type="button" class="cutscene__history-yes" data-history-yes>Clear</button>
             <button type="button" data-history-no>Cancel</button>
           </div>
         </footer>
@@ -384,7 +384,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const videos = `${count} ${count === 1 ? "video" : "videos"}`;
     dock.querySelector("[data-history-count]").textContent = count ? videos : "Empty";
     dock.querySelector("[data-history-ask]").textContent = `Clear all ${videos}?`;
-    dock.querySelector(".oneshot-video__history").classList.toggle("is-empty", count === 0);
+    dock.querySelector(".cutscene__history").classList.toggle("is-empty", count === 0);
     if (!count) this._askClearHistory(false);
     this.markInBox();
   }
@@ -404,7 +404,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       return element;
     };
     const previewingTag = () => {
-      const tag = span("oneshot-video__history-previewing");
+      const tag = span("cutscene__history-previewing");
       tag.innerHTML = '<i class="fas fa-eye"></i> Previewing';
       return tag;
     };
@@ -413,9 +413,9 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const main = document.createElement("button");
     main.type = "button";
-    main.className = "oneshot-video__history-main";
+    main.className = "cutscene__history-main";
     main.title = String(entry.url ?? "");
-    const thumb = span("oneshot-video__history-thumb");
+    const thumb = span("cutscene__history-thumb");
     if (/^https:\/\//i.test(entry.thumb ?? "")) {
       const img = document.createElement("img");
       img.alt = "";
@@ -425,15 +425,15 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       img.src = entry.thumb;
       thumb.append(img);
     } else thumb.append(icon());
-    const text = span("oneshot-video__history-text");
-    const meta = span("oneshot-video__history-meta");
-    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("oneshot-video__history-tag", "In the box"), previewingTag());
-    text.append(span("oneshot-video__history-title", String(entry.title ?? "")), meta);
+    const text = span("cutscene__history-text");
+    const meta = span("cutscene__history-meta");
+    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("cutscene__history-tag", "In the box"), previewingTag());
+    text.append(span("cutscene__history-title", String(entry.title ?? "")), meta);
     main.append(thumb, text);
 
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "oneshot-video__history-remove";
+    remove.className = "cutscene__history-remove";
     remove.dataset.historyRemove = "";
     remove.title = "Remove from history";
     remove.setAttribute("aria-label", "Remove from history");
@@ -512,7 +512,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const root = this.element;
     if (!root) return;
     const previewing = Boolean(this.preview);
-    root.querySelector(".oneshot-video")?.classList.toggle("is-previewing", previewing);
+    root.querySelector(".cutscene")?.classList.toggle("is-previewing", previewing);
     const banner = root.querySelector("[data-preview-banner]");
     if (banner) {
       banner.hidden = !previewing;
@@ -744,7 +744,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelector('[data-action="start"]')?.addEventListener("click", () => this.startPlayback());
     root.querySelector('[data-action="preview-back"]')?.addEventListener("click", () => this.endPreview());
     // In a preview, clicking the video plays and pauses it (outside one, the shield keeps clicks off the player).
-    root.querySelector(".oneshot-video__screen")?.addEventListener("click", event => {
+    root.querySelector(".cutscene__screen")?.addEventListener("click", event => {
       if (!this.preview || event.target.closest("[data-preview-banner], [data-action=\"start\"]")) return;
       this.togglePlayback();
     });
@@ -806,7 +806,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       else if (VIDEO_PROVIDERS.has(state.provider)) this._createVideoPlayer(target, state);
     } catch (error) {
       console.error(`${MODULE_ID} |`, error);
-      ui.notifications.error(`OneShot Video could not load the ${PROVIDER_NAMES[state.provider] || "selected"} player.`);
+      ui.notifications.error(`Cutscene could not load the ${PROVIDER_NAMES[state.provider] || "selected"} player.`);
     }
   }
 
@@ -822,7 +822,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     iframe.allowFullscreen = true;
     iframe.referrerPolicy = "strict-origin-when-cross-origin";
-    iframe.title = "OneShot Video player";
+    iframe.title = "Cutscene player";
     target.replaceChildren(iframe);
     this.provider = "youtube";
     this.player = new YT.Player(iframe, {
@@ -834,9 +834,9 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
           const host = window.location.hostname;
           const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
           if (isIp && [101, 150, 152, 153].includes(event.data)) {
-            ui.notifications.error(`OneShot Video: YouTube blocks videos on pages opened by an IP address (${host}), and the automatic relay is turned off or unavailable. Join Foundry using a hostname instead (YouTube error ${event.data}).`, { permanent: true });
+            ui.notifications.error(`Cutscene: YouTube blocks videos on pages opened by an IP address (${host}), and the automatic relay is turned off or unavailable. Join Foundry using a hostname instead (YouTube error ${event.data}).`, { permanent: true });
           } else {
-            ui.notifications.error(`OneShot Video: YouTube rejected this embedded session (YouTube error ${event.data}).`);
+            ui.notifications.error(`Cutscene: YouTube rejected this embedded session (YouTube error ${event.data}).`);
           }
         }
       }
@@ -850,13 +850,13 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     iframe.src = url.href;
     iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     iframe.allowFullscreen = true;
-    iframe.title = "OneShot Video player";
+    iframe.title = "Cutscene player";
     target.replaceChildren(iframe);
     this.provider = "youtube";
     this.player = new RelayYoutubePlayer(iframe, url.href, {
       onReady: () => this.applyState(this.pendingState || getState(), true),
-      onError: event => ui.notifications.error(`OneShot Video: YouTube rejected this video (YouTube error ${event.data}).`),
-      onTimeout: () => ui.notifications.error(`OneShot Video: the YouTube relay at ${url.host} did not respond. Check the "YouTube relay page" module setting, or join Foundry using a hostname instead of an IP address.`, { permanent: true })
+      onError: event => ui.notifications.error(`Cutscene: YouTube rejected this video (YouTube error ${event.data}).`),
+      onTimeout: () => ui.notifications.error(`Cutscene: the YouTube relay at ${url.host} did not respond. Check the "YouTube relay page" module setting, or join Foundry using a hostname instead of an IP address.`, { permanent: true })
     });
   }
 
@@ -877,7 +877,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     this.player.ready().then(() => this.applyState(this.pendingState || getState(), true)).catch(error => {
       console.error(`${MODULE_ID} | Vimeo player`, error);
-      ui.notifications.error("OneShot Video: Vimeo could not load this link. For an unlisted Vimeo video, paste its full link including the privacy hash.");
+      ui.notifications.error("Cutscene: Vimeo could not load this link. For an unlisted Vimeo video, paste its full link including the privacy hash.");
     });
   }
 
@@ -918,7 +918,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       dropbox: "Check that the Dropbox link is a public share link and the file is an MP4.",
       file: "Check that the link opens the video file itself (not a web page about it), that the file is public, and that it is an MP4 (H.264/AAC) or WebM."
     };
-    ui.notifications.error(`OneShot Video: ${name} would not stream this video. ${tips[state.provider] || ""}`);
+    ui.notifications.error(`Cutscene: ${name} would not stream this video. ${tips[state.provider] || ""}`);
   }
 
   /** Show the host's own viewer page. It works more often but cannot be synchronized. */
@@ -930,14 +930,14 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     iframe.src = state.embedUrl;
     iframe.allow = "autoplay; encrypted-media; fullscreen";
     iframe.allowFullscreen = true;
-    iframe.title = "OneShot Video player";
+    iframe.title = "Cutscene player";
     target.replaceChildren(iframe);
     this.player = iframe;
     this.provider = state.provider;
     this.loadedSource = state.source;
     this.fallback = true;
     this._refreshControls(state);
-    ui.notifications.warn(`OneShot Video: ${PROVIDER_NAMES[state.provider]} would not stream the file directly, so its own viewer is shown instead. Press play inside the video; it will not stay in sync with the GM.`);
+    ui.notifications.warn(`Cutscene: ${PROVIDER_NAMES[state.provider]} would not stream the file directly, so its own viewer is shown instead. Press play inside the video; it will not stay in sync with the GM.`);
   }
 
   async setSharedState(state) {
@@ -951,7 +951,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
   async showVideo(url, playing = false) {
     const source = sourceFromUrl(url);
     if (source?.unsupported === "onedrive") {
-      return ui.notifications.warn("OneShot Video: OneDrive links can't be used, because Microsoft requires viewers to sign in. Use YouTube, Vimeo, Google Drive, a link to a video file (such as cloud storage), or Browse for a file in Foundry.", { permanent: true });
+      return ui.notifications.warn("Cutscene: OneDrive links can't be used, because Microsoft requires viewers to sign in. Use YouTube, Vimeo, Google Drive, a link to a video file (such as cloud storage), or Browse for a file in Foundry.", { permanent: true });
     }
     if (!source) return ui.notifications.warn("Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, or pick a file with Browse.");
     // Clear the preview first: the setting's onChange skips a previewing window.
@@ -1214,7 +1214,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   toggleFullscreen() {
-    const root = this.element.querySelector(".oneshot-video");
+    const root = this.element.querySelector(".cutscene");
     if (document.fullscreenElement) document.exitFullscreen?.(); else root?.requestFullscreen?.();
   }
 }
@@ -1228,7 +1228,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
  */
 let opening = null;
 function openPlayer() {
-  app ??= new OneShotVideoApp();
+  app ??= new CutsceneApp();
   if (app.rendered) {
     if (app.minimized) app.maximize();
     app.bringToFront?.();
@@ -1240,7 +1240,7 @@ function openPlayer() {
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "state", {
-    name: "Current OneShot Video", scope: "world", config: false, type: Object, default: blankState(),
+    name: "Current Cutscene", scope: "world", config: false, type: Object, default: blankState(),
     onChange: state => {
       // A previewing GM keeps the preview; Back reads the table's latest state from the setting.
       // If the table is now showing the previewed video (another GM), the preview is over.
@@ -1255,7 +1255,7 @@ Hooks.once("init", () => {
   });
   game.settings.register(MODULE_ID, "youtubeRelay", {
     name: "YouTube relay page",
-    hint: "YouTube refuses to play videos on pages opened by an IP address (error 150). When players join by IP, OneShot Video plays YouTube through a small relay page hosted on the web. Leave blank to use the built-in relay, type off to disable it, or enter the address of your own copy of relay/youtube.html.",
+    hint: "YouTube refuses to play videos on pages opened by an IP address (error 150). When players join by IP, Cutscene plays YouTube through a small relay page hosted on the web. Leave blank to use the built-in relay, type off to disable it, or enter the address of your own copy of relay/youtube.html.",
     scope: "world", config: true, type: String, default: ""
   });
 });
@@ -1291,7 +1291,7 @@ Hooks.on("updateUser", (user, changes) => {
 });
 
 Hooks.on("getSceneControlButtons", controls => {
-  const tool = { name: "oneshot-video", title: "OneShot Video", icon: "fas fa-film", visible: true, button: true, onChange: openPlayer };
+  const tool = { name: "cutscene", title: "Cutscene", icon: "fas fa-film", visible: true, button: true, onChange: openPlayer };
   if (Array.isArray(controls)) controls.find(control => control.name === "token")?.tools.push(tool);
   else { const token = controls.token || controls.tokens; if (token?.tools) token.tools[tool.name] = tool; }
 });

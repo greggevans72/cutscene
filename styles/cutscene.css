@@ -1,0 +1,123 @@
+#cutscene-app { min-width: 420px; min-height: 360px; }
+#cutscene-app .window-content { padding: 0; overflow: hidden; background: #111; }
+.cutscene { height: 100%; display: flex; flex-direction: column; background: #111; color: #ddd; }
+.cutscene__screen { flex: 1; min-height: 230px; position: relative; background: #000; overflow: hidden; container-type: inline-size; }
+.cutscene__player, .cutscene__player iframe, .cutscene__player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.cutscene__player > div { width: 100%; height: 100%; }
+.cutscene__player > div > div { position: absolute !important; inset: 0 !important; padding: 0 !important; }
+.cutscene__player video { object-fit: contain; background: #000; }
+.cutscene__player, .cutscene__player div, .cutscene__player iframe { background: #000; }
+/* Invisible layer over YouTube/Vimeo players: hides their hover controls and stops accidental pause/seek clicks. */
+.cutscene__shield { position: absolute; inset: 0; z-index: 1; background: transparent; }
+.cutscene__shield[hidden] { display: none; }
+.cutscene .cutscene__start { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 1.1rem; color: #fff; background: #7d251b; border: 1px solid #b64132; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.6); }
+.cutscene .cutscene__start:hover { background: #9a2e21; border-color: #d0533f; }
+.cutscene .cutscene__start[hidden] { display: none; }
+/* Countdown overlay: clicks pass straight through to the video underneath. */
+.cutscene__countdown { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.cutscene__countdown span { font-size: clamp(4rem, 18vmin, 10rem); font-weight: 700; color: #fff; text-shadow: 0 0 24px rgba(0,0,0,.9), 0 0 4px #000; opacity: 0; animation: cutscene-countdown 1s ease-out forwards; }
+.cutscene__countdown span.is-go { font-size: clamp(2.5rem, 10vmin, 5.5rem); color: #ffd86b; animation-duration: 1.6s; }
+@keyframes cutscene-countdown {
+  0% { opacity: 0; transform: scale(1.35); }
+  15% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: scale(.92); }
+}
+.cutscene__empty { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; color: #888; text-align: center; }
+.cutscene__empty[hidden] { display: none; }
+.cutscene__empty.is-hidden { display: none !important; }
+.cutscene__empty i { font-size: 2rem; color: #555; }
+.cutscene__empty p { margin: 0; }
+.cutscene__hint { font-size: .85rem; color: #666; }
+.cutscene__gm-controls, .cutscene__player-controls { padding: 8px; border-top: 1px solid #333; background: #181818; }
+.cutscene__gm-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; }
+.cutscene__url-label { font-size: .8rem; color: #aaa; white-space: nowrap; }
+.cutscene input { min-width: 0; height: 30px; color: #eee; background: #252525; border: 1px solid #555; border-radius: 3px; padding: 0 8px; }
+.cutscene button { white-space: nowrap; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; padding: 5px 8px; cursor: pointer; }
+.cutscene button:hover { background: #484848; border-color: #888; }
+.cutscene__load { background: #7d251b !important; border-color: #b64132 !important; }
+.cutscene__transport { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: center; }
+.cutscene__transport button[data-action="stop"] { margin-left: auto; color: #f4b7b7; }
+.cutscene__transport button[data-action="fullscreen"] { margin-left: 0; }
+.cutscene__player-controls { display: flex; justify-content: center; gap: 8px; }
+.cutscene:fullscreen { width: 100vw; height: 100vh; }
+.cutscene:fullscreen .cutscene__screen { height: 100%; }
+.cutscene:fullscreen .cutscene__gm-controls, .cutscene:fullscreen .cutscene__player-controls { display: none; }
+
+/* History panel (GM only). It lives on the window element itself, outside .window-content, and hangs past
+   the window's edge: Foundry clips windows (overflow: hidden), so ours lets it show. The dock is a clipping
+   strip beside the window; the panel slides out of it, so it looks like it comes from behind the window. */
+#cutscene-app { overflow: visible; }
+#cutscene-app.minimized .cutscene__history-dock { display: none; }
+.cutscene__history-dock { position: absolute; z-index: 10; top: calc(var(--header-height, 36px) + 8px); bottom: 8px; left: 100%; width: 272px; overflow: hidden; pointer-events: none; }
+.cutscene__history-dock.is-left { left: auto; right: 100%; }
+.cutscene__history-dock.is-open { pointer-events: auto; }
+.cutscene__history { position: absolute; inset: 0; display: flex; flex-direction: column; color: #ddd; background: #161616; border: 1px solid #000; border-left: 0; border-radius: 0 6px 6px 0;
+  transform: translateX(-100%); visibility: hidden; transition: transform 180ms cubic-bezier(.4, 0, 1, 1), visibility 0s linear 180ms; }
+.is-left > .cutscene__history { transform: translateX(100%); border-left: 1px solid #000; border-right: 0; border-radius: 6px 0 0 6px; }
+.is-open > .cutscene__history { transform: none; visibility: visible; transition: transform 260ms cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+.cutscene__history button { font: inherit; cursor: pointer; }
+.cutscene__history button:focus-visible { outline: 2px solid #e0a050; outline-offset: -2px; }
+.cutscene__history-head { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid #2c2c2c; }
+.cutscene__history-head strong { font-size: 14px; font-weight: 600; color: #eee; }
+.cutscene__history-head span { font-size: 12px; color: #808080; }
+.cutscene__history .cutscene__history-close { margin-left: auto; padding: 0 2px; color: #999; background: none; border: 0; }
+.cutscene__history .cutscene__history-close:hover { color: #fff; }
+.cutscene__history-list { flex: 1; margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.cutscene__history-list li { position: relative; display: flex; align-items: center; max-height: 80px; overflow: hidden; border-left: 3px solid transparent; transition: max-height 200ms ease, opacity 150ms ease; }
+.cutscene__history-list li:hover { background: #222; }
+.cutscene__history-list li.is-in-box { background: #241917; border-left-color: #b64132; }
+.cutscene__history-list li.is-gone { max-height: 0; opacity: 0; }
+.cutscene__history .cutscene__history-main { flex: 1; min-width: 0; height: auto; min-height: 0; line-height: normal; font-weight: normal; box-shadow: none; justify-content: stretch; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 9px; align-items: center; padding: 7px 4px 7px 9px; text-align: left; color: inherit; background: none; border: 0; border-radius: 0; }
+.cutscene__history-thumb { position: relative; width: 72px; height: 40px; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #777; font-size: 16px; background: #232323; border: 1px solid #333; border-radius: 3px; }
+.cutscene__history-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; }
+.cutscene__history-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.25; color: #e8e8e8; overflow-wrap: anywhere; }
+.cutscene__history-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 11.5px; color: #8a8a8a; }
+.cutscene__history-tag { display: none; color: #c98b80; }
+li.is-in-box .cutscene__history-tag { display: inline; }
+.cutscene__history .cutscene__history-remove { flex: none; width: 26px; align-self: stretch; padding: 0; color: transparent; background: none; border: 0; }
+.cutscene__history-list li:hover .cutscene__history-remove, .cutscene__history .cutscene__history-remove:focus-visible { color: #aaa; }
+.cutscene__history .cutscene__history-remove:hover { color: #fff; }
+.cutscene__history-empty { display: none; margin: 0; padding: 26px 18px; font-size: 12.5px; line-height: 1.4; text-align: center; color: #888; }
+.cutscene__history.is-empty .cutscene__history-empty { display: block; }
+.cutscene__history.is-empty .cutscene__history-list, .cutscene__history.is-empty .cutscene__history-foot { display: none; }
+.cutscene__history-foot { flex: none; min-height: 47px; display: flex; align-items: center; justify-content: center; padding: 8px 12px; border-top: 1px solid #2c2c2c; }
+.cutscene__history-foot button { white-space: nowrap; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; padding: 5px 8px; }
+.cutscene__history-foot button:hover { background: #484848; border-color: #888; }
+.cutscene__history-foot .cutscene__history-clear { color: #f4b7b7; background: transparent; border-color: #4a3330; }
+.cutscene__history-foot .cutscene__history-clear:hover { background: transparent; border-color: #7d4a44; }
+.cutscene__history-confirm { display: none; width: 100%; align-items: center; gap: 6px; }
+.cutscene__history-confirm span { flex: 1; font-size: 12.5px; color: #eee; white-space: nowrap; }
+.cutscene__history-foot .cutscene__history-yes { background: #7d251b; border-color: #b64132; }
+.cutscene__history-foot.is-asking .cutscene__history-clear { display: none; }
+.cutscene__history-foot.is-asking .cutscene__history-confirm { display: flex; }
+.cutscene button[data-action="history"].is-on { color: #fff; background: #4a2420; border-color: #b64132; }
+.cutscene input[name="url"] { transition: background-color .6s; }
+.cutscene input[name="url"].is-flash { background: #3a2622; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .cutscene__history, .is-open > .cutscene__history, .cutscene__history-list li { transition: none; }
+}
+/* Foundry gives every button a fixed 28px height and its own look; the panel's row and icon buttons size to their content. */
+.cutscene__history .cutscene__history-close, .cutscene__history .cutscene__history-remove { height: auto; min-height: 0; box-shadow: none; }
+.cutscene__history .cutscene__history-main:hover, .cutscene__history .cutscene__history-main:focus { background: none; box-shadow: none; }
+
+/* GM preview: a history video shown only in this GM's window. Banner, red outline and a pointer at Show players. */
+.cutscene__preview-banner { position: absolute; z-index: 4; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; color: #eee; font-size: 13px; background: rgba(17, 17, 17, .88); border-left: 4px solid #b64132; }
+.cutscene__preview-banner[hidden] { display: none; }
+.cutscene__preview-banner > i { flex: none; color: #e0806f; }
+.cutscene__preview-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cutscene__preview-banner button { flex: none; width: auto; height: auto; min-height: 0; line-height: normal; box-shadow: none; white-space: nowrap; padding: 4px 9px; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; }
+.cutscene__preview-banner button:hover { background: #484848; border-color: #888; }
+.cutscene__preview-banner button[hidden] { display: none; }
+.cutscene__preview-banner .is-short { display: none; }
+@container (max-width: 520px) {
+  .cutscene__preview-banner .is-long { display: none; }
+  .cutscene__preview-banner .is-short { display: inline; }
+  .cutscene__preview-banner { font-size: 12px; gap: 7px; }
+}
+.cutscene.is-previewing .cutscene__screen::after { content: ""; position: absolute; inset: 0; z-index: 4; border: 2px solid #b64132; pointer-events: none; }
+.cutscene.is-previewing .cutscene__shield { cursor: pointer; }
+.cutscene.is-previewing [data-action="stop"] { display: none; }
+.cutscene.is-previewing .cutscene__load { outline: 2px solid #b64132; outline-offset: 1px; }
+.cutscene__history-previewing { display: none; color: #e0806f; }
+li.is-previewing .cutscene__history-previewing { display: inline; }

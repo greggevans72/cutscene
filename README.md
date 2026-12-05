@@ -1,8 +1,10 @@
-# OneShot Video
+# Cutscene
 
 Show one video to everyone at the table, in sync. The GM pastes a link, clicks **Show players**, and every player's screen opens the same video at the same spot. When the GM plays, pauses, or restarts, everyone follows.
 
 Built for cutscenes, opening crawls, and recap videos. No playlists, no searching, no music player: just one video, shown well.
+
+> **Formerly OneShot Video.** The **Update** button can't move you from OneShot Video to Cutscene. Uninstall OneShot Video, install Cutscene from the link under Install, and enable it in your world.
 
 **Foundry VTT version 14** is required.
 
@@ -10,7 +12,7 @@ Built for cutscenes, opening crawls, and recap videos. No playlists, no searchin
 
 - **Synced playback** for YouTube, Vimeo, Google Drive, and direct video links. Players who fall behind or reload are caught up automatically.
 - **Countdown:** a big 3, 2, 1 on everyone's screen; synced videos start together on "Go!".
-- **Works for players joining by IP address.** YouTube normally refuses to play on a Foundry page opened as `http://123.45.67.89:30000`; OneShot Video handles this for you.
+- **Works for players joining by IP address.** YouTube normally refuses to play on a Foundry page opened as `http://123.45.67.89:30000`; Cutscene handles this for you.
 - **Click to start:** if a player's browser blocks the video from starting with sound, they get a big button to start it at the GM's position.
 - **Close video** closes the window for everyone.
 - Players can resize the window and go fullscreen.
@@ -19,24 +21,24 @@ Built for cutscenes, opening crawls, and recap videos. No playlists, no searchin
 
 Many home games are hosted from an IP address, such as `http://123.45.67.89:30000`, and that's how remote players connect. YouTube refuses to play embedded videos on a page opened this way and shows **error 150** ("This video is unavailable"). Most YouTube modules fail here.
 
-OneShot Video handles it automatically. For players on an IP address, YouTube is loaded through a small relay page hosted on GitHub Pages:
-`https://greggevans72.github.io/oneshot-video/relay/youtube.html`
+Cutscene handles it automatically. For players on an IP address, YouTube is loaded through a small relay page hosted on GitHub Pages:
+`https://greggevans72.github.io/cutscene/relay/youtube.html`
 
-Players who join with a web address name, such as `http://mygame.example.com:30000` or `http://localhost:30000`, use YouTube directly, as usual. You don't have to set anything up. If you'd rather host the relay yourself, copy [`relay/youtube.html`](relay/youtube.html) to any web host and enter its address in **Game Settings**, then **Configure Settings**, then **OneShot Video**, then **YouTube relay page**. Type `off` there to turn the relay off.
+Players who join with a web address name, such as `http://mygame.example.com:30000` or `http://localhost:30000`, use YouTube directly, as usual. You don't have to set anything up. If you'd rather host the relay yourself, copy [`relay/youtube.html`](relay/youtube.html) to any web host and enter its address in **Game Settings**, then **Configure Settings**, then **Cutscene**, then **YouTube relay page**. Type `off` there to turn the relay off.
 
 ## Installing
 
 In Foundry's **Setup** screen, go to **Add-on Modules**, then **Install Module**, and paste this into **Manifest URL**:
 
 ```
-https://github.com/greggevans72/oneshot-video/releases/latest/download/module.json
+https://github.com/greggevans72/cutscene/releases/latest/download/module.json
 ```
 
-Then enable **OneShot Video** in your world under **Game Settings**, then **Manage Modules**.
+Then enable **Cutscene** in your world under **Game Settings**, then **Manage Modules**.
 
 ## Using it (GM)
 
-1. Click the **film icon** in the **Token** controls on the left to open the OneShot Video window.
+1. Click the **film icon** in the **Token** controls on the left to open the Cutscene window.
 2. Paste a video link into **Video link**, or click the **folder** button to pick a video file from Foundry's file browser. The box remembers the link, even after you close the window or the game, so you can paste it ahead of time and show it when you're ready. Only you see it.
 3. Click **Show players**. The video opens on every player's screen, paused at the start.
 4. Use the controls:
@@ -76,7 +78,7 @@ ffmpeg -i input.mp4 -c copy -movflags +faststart output.mp4
 - **YouTube error 150 or 101:** embedding is turned off for that video, it's age-restricted, or it has a copyright claim. Check the video in YouTube Studio.
 - **"Sign in to confirm you're not a bot":** YouTube sometimes shows this to viewers on a VPN. It isn't caused by the module; switching VPN location usually helps.
 - **A player's video doesn't start:** they should click **Click to start the video**. Browsers block videos with sound until you've clicked on the page.
-- **A player's video stutters:** usually that player's connection. For your own MP4 files, use faststart (above). Each player's browser console (F12) shows `oneshot-video |` lines when the module corrects drift or recovers a stalled video.
+- **A player's video stutters:** usually that player's connection. For your own MP4 files, use faststart (above). Each player's browser console (F12) shows `cutscene |` lines when the module corrects drift or recovers a stalled video.
 - **Google Drive shows Google's viewer instead of syncing:** Drive refused to stream that file directly, which can happen with large or heavily viewed files. Use **Countdown**, or host the file elsewhere.
 - **Another YouTube module (such as a YouTube music player) is enabled:** it can interfere. Try with it disabled.
 
@@ -89,4 +91,4 @@ ffmpeg -i input.mp4 -c copy -movflags +faststart output.mp4
 
 ## Reporting problems
 
-Please open an issue at <https://github.com/greggevans72/oneshot-video/issues>, and include what you pasted, which source it was, and any `oneshot-video |` lines from the browser console (F12).
+Please open an issue at <https://github.com/greggevans72/cutscene/issues>, and include what you pasted, which source it was, and any `cutscene |` lines from the browser console (F12).
