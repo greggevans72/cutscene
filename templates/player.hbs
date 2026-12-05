@@ -9,6 +9,13 @@
       <p>No video is showing.</p>
       {{#if isGM}}<p class="oneshot-video__hint">Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, below. Or browse for a video file.</p>{{else}}<p class="oneshot-video__hint">The GM will start a video when ready.</p>{{/if}}
     </div>
+    {{#if isGM}}
+    <div class="oneshot-video__preview-banner" data-preview-banner hidden>
+      <i class="fas fa-eye"></i>
+      <span class="oneshot-video__preview-text"><strong>Preview:</strong> players don't see this</span>
+      <button type="button" data-action="preview-back"><span class="is-long">Back to the table's video</span><span class="is-short">Back to table</span></button>
+    </div>
+    {{/if}}
   </div>
 
   {{#if isGM}}
@@ -20,7 +27,7 @@
     <button type="submit" class="oneshot-video__load"><i class="fas fa-upload"></i> Show players</button>
     <div class="oneshot-video__transport">
       <button type="button" data-action="toggle-play" title="Play or pause"><i class="fas {{playIcon}}"></i> <span data-play-label>{{playLabel}}</span></button>
-      <button type="button" data-action="restart" title="Start from the beginning"><i class="fas fa-backward-step"></i> Restart</button>
+      <button type="button" data-action="restart" title="Start from the beginning"><i class="fas fa-backward-step"></i> <span data-restart-label>Restart</span></button>
       <button type="button" data-action="countdown" title="Count everyone down 3, 2, 1 and start the video together"><i class="fas fa-hourglass-start"></i> Countdown</button>
       <button type="button" data-action="stop" title="Close the video window for you and all players"><i class="fas fa-stop"></i> Close video</button>
       <button type="button" data-action="fullscreen" title="Fullscreen"><i class="fas fa-expand"></i></button>

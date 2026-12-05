@@ -21,6 +21,7 @@ const PERIODIC_DRIFT_LIMIT = 2.5;
 const DRIFT_CHECK_MS = 4000;
 // "Go" is scheduled this far ahead: the 3-2-1 steps plus a short margin for the message to reach players.
 const COUNTDOWN_LEAD_MS = 3600;
+const PREVIEW_COUNTDOWN_TOOLTIP = "Countdown starts the video for the table. Show it to players first.";
 
 /** Foundry's server-synchronized clock, so clients with wrong system clocks still agree. */
 function now() {
@@ -402,6 +403,11 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (text !== undefined) element.textContent = text;
       return element;
     };
+    const previewingTag = () => {
+      const tag = span("oneshot-video__history-previewing");
+      tag.innerHTML = '<i class="fas fa-eye"></i> Previewing';
+      return tag;
+    };
     const row = document.createElement("li");
     row.dataset.key = entry.key;
 
@@ -421,7 +427,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     } else thumb.append(icon());
     const text = span("oneshot-video__history-text");
     const meta = span("oneshot-video__history-meta");
-    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("oneshot-video__history-tag", "In the box"));
+    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("oneshot-video__history-tag", "In the box"), previewingTag());
     text.append(span("oneshot-video__history-title", String(entry.title ?? "")), meta);
     main.append(thumb, text);
 
@@ -498,8 +504,27 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.refreshPreviewUi();
   }
 
-  /** Banner, outline, labels and title for the preview (filled in with the preview's look). */
-  refreshPreviewUi() {}
+  /** Banner, outline, labels and title, so a preview never looks like what the table sees. */
+  refreshPreviewUi() {
+    const root = this.element;
+    if (!root) return;
+    const previewing = Boolean(this.preview);
+    root.querySelector(".oneshot-video")?.classList.toggle("is-previewing", previewing);
+    const banner = root.querySelector("[data-preview-banner]");
+    if (banner) {
+      banner.hidden = !previewing;
+      banner.querySelector('[data-action="preview-back"]').hidden = !getState().source;
+    }
+    if (this.window?.title) this.window.title.textContent = previewing ? `${this.title} (preview)` : this.title;
+    const countdown = root.querySelector('[data-action="countdown"]');
+    if (countdown) {
+      countdown.dataset.tooltipNormal ??= countdown.title;
+      countdown.disabled = previewing;
+      countdown.title = previewing ? PREVIEW_COUNTDOWN_TOOLTIP : countdown.dataset.tooltipNormal;
+    }
+    this._refreshControls(this.preview ?? getState());
+    this.markInBox();
+  }
 
   /**
    * A countdown started by another GM while this GM previews: show nothing and leave the preview alone,
@@ -539,6 +564,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const source = sourceFromUrl(this.element?.querySelector('[name="url"]')?.value ?? "");
     const key = source && !source.unsupported ? historyKey(source) : "";
     dock.querySelectorAll("li[data-key]").forEach(row => row.classList.toggle("is-in-box", row.dataset.key === key));
+    const previewKey = this.preview ? historyKey(this.preview) : "";
+    dock.querySelectorAll("li[data-key]").forEach(row => row.classList.toggle("is-previewing", row.dataset.key === previewKey));
   }
 
   /** Open on the side with room; with room on neither side, slide back over the window just enough to fit. */
@@ -710,6 +737,12 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     root.querySelector('[data-action="countdown"]')?.addEventListener("click", () => this.startCountdown());
     root.querySelector('[data-action="stop"]')?.addEventListener("click", () => this.closeVideo());
     root.querySelector('[data-action="start"]')?.addEventListener("click", () => this.startPlayback());
+    root.querySelector('[data-action="preview-back"]')?.addEventListener("click", () => this.endPreview());
+    // In a preview, clicking the video plays and pauses it (outside one, the shield keeps clicks off the player).
+    root.querySelector(".oneshot-video__screen")?.addEventListener("click", event => {
+      if (!this.preview || event.target.closest("[data-preview-banner], [data-action=\"start\"]")) return;
+      this.togglePlayback();
+    });
     root.querySelectorAll('[data-action="fullscreen"]').forEach(button => button.addEventListener("click", () => this.toggleFullscreen()));
   }
 
@@ -1160,12 +1193,17 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (shield) shield.hidden = !(hasSource && isSync && (state.provider === "youtube" || state.provider === "vimeo"));
     const button = this.element?.querySelector('[data-action="toggle-play"]');
     const restartBtn = this.element?.querySelector('[data-action="restart"]');
+    const labels = transportLabels(Boolean(this.preview), state.playing);
     if (button) {
       button.hidden = !isSync && hasSource;
       button.querySelector("i").className = `fas ${state.playing ? "fa-pause" : "fa-play"}`;
-      button.querySelector("[data-play-label]").textContent = state.playing ? "Pause" : "Play";
+      button.querySelector("[data-play-label]").textContent = labels.play;
     }
-    if (restartBtn) restartBtn.hidden = !isSync && hasSource;
+    if (restartBtn) {
+      restartBtn.hidden = !isSync && hasSource;
+      const label = restartBtn.querySelector("[data-restart-label]");
+      if (label) label.textContent = labels.restart;
+    }
   }
 
   toggleFullscreen() {

@@ -1,7 +1,7 @@
-#oneshot-video-app { min-width: 420px; min-height: 300px; }
+#oneshot-video-app { min-width: 420px; min-height: 360px; }
 #oneshot-video-app .window-content { padding: 0; overflow: hidden; background: #111; }
 .oneshot-video { height: 100%; display: flex; flex-direction: column; background: #111; color: #ddd; }
-.oneshot-video__screen { flex: 1; min-height: 230px; position: relative; background: #000; overflow: hidden; }
+.oneshot-video__screen { flex: 1; min-height: 230px; position: relative; background: #000; overflow: hidden; container-type: inline-size; }
 .oneshot-video__player, .oneshot-video__player iframe, .oneshot-video__player video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .oneshot-video__player > div { width: 100%; height: 100%; }
 .oneshot-video__player > div > div { position: absolute !important; inset: 0 !important; padding: 0 !important; }
@@ -100,3 +100,24 @@ li.is-in-box .oneshot-video__history-tag { display: inline; }
 /* Foundry gives every button a fixed 28px height and its own look; the panel's row and icon buttons size to their content. */
 .oneshot-video__history .oneshot-video__history-close, .oneshot-video__history .oneshot-video__history-remove { height: auto; min-height: 0; box-shadow: none; }
 .oneshot-video__history .oneshot-video__history-main:hover, .oneshot-video__history .oneshot-video__history-main:focus { background: none; box-shadow: none; }
+
+/* GM preview: a history video shown only in this GM's window. Banner, red outline and a pointer at Show players. */
+.oneshot-video__preview-banner { position: absolute; z-index: 4; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; color: #eee; font-size: 13px; background: rgba(17, 17, 17, .88); border-left: 4px solid #b64132; }
+.oneshot-video__preview-banner[hidden] { display: none; }
+.oneshot-video__preview-banner > i { flex: none; color: #e0806f; }
+.oneshot-video__preview-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oneshot-video__preview-banner button { flex: none; width: auto; height: auto; min-height: 0; line-height: normal; box-shadow: none; white-space: nowrap; padding: 4px 9px; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; }
+.oneshot-video__preview-banner button:hover { background: #484848; border-color: #888; }
+.oneshot-video__preview-banner button[hidden] { display: none; }
+.oneshot-video__preview-banner .is-short { display: none; }
+@container (max-width: 520px) {
+  .oneshot-video__preview-banner .is-long { display: none; }
+  .oneshot-video__preview-banner .is-short { display: inline; }
+  .oneshot-video__preview-banner { font-size: 12px; gap: 7px; }
+}
+.oneshot-video.is-previewing .oneshot-video__screen::after { content: ""; position: absolute; inset: 0; z-index: 4; border: 2px solid #b64132; pointer-events: none; }
+.oneshot-video.is-previewing .oneshot-video__shield { cursor: pointer; }
+.oneshot-video.is-previewing [data-action="stop"] { display: none; }
+.oneshot-video.is-previewing .oneshot-video__load { outline: 2px solid #b64132; outline-offset: 1px; }
+.oneshot-video__history-previewing { display: none; color: #e0806f; }
+li.is-previewing .oneshot-video__history-previewing { display: inline; }
