@@ -2,6 +2,7 @@ import {
   historyKey, fallbackTitle, addToHistory, removeFromHistory, updateEntryInfo,
   formatUsedDate, panelPlacement, lookupVideoInfo
 } from "./history.js";
+import { previewStateFor, isTableVideo, togglePreview, restartPreview, transportLabels } from "./preview.js";
 
 const MODULE_ID = "oneshot-video";
 const SOCKET = `module.${MODULE_ID}`;
@@ -292,6 +293,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.fallback = false;
     this.pendingState = null;
     this.driftTimer = null;
+    // The GM's preview of a history video (a state in the shared-state shape), or null. Never saved or sent.
+    this.preview = null;
     this._saveDraftSoon = foundry.utils.debounce(text => saveDraftUrl(text), 500);
   }
 
@@ -465,7 +468,51 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     saveDraftUrl(entry.url);
     box.classList.add("is-flash");
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => box.classList.remove("is-flash")));
+    this.startPreview(entry);
     this.markInBox();
+  }
+
+  /**
+   * Load a history video into the GM's own window, paused, as a preview players never see. The table's
+   * video is left alone; it is read back from the world setting when the preview ends. Clicking the video
+   * the table is already watching just returns to it.
+   */
+  startPreview(entry) {
+    const source = sourceFromUrl(entry?.url ?? "");
+    if (!source || source.unsupported) return;
+    if (isTableVideo(source, getState())) return this.endPreview();
+    this.preview = previewStateFor(source, now());
+    this.refreshPreviewUi();
+    this.applyState(this.preview, true);
+  }
+
+  /** Leave the preview and show the table's video where the table is (or the empty state). */
+  endPreview() {
+    if (!this.preview) return;
+    this._clearPreview();
+    this.applyState(getState(), true);
+  }
+
+  _clearPreview() {
+    this.preview = null;
+    this.refreshPreviewUi();
+  }
+
+  /** Banner, outline, labels and title for the preview (filled in with the preview's look). */
+  refreshPreviewUi() {}
+
+  /**
+   * A countdown started by another GM while this GM previews: show nothing and leave the preview alone,
+   * but if this is the active GM, still save "playing" at Go as runCountdown would, so the shared state
+   * matches what players are doing.
+   */
+  recordCountdownStart({ source, goAt }) {
+    if (!this._isLeader()) return;
+    window.setTimeout(async () => {
+      const state = getState();
+      if (state.source !== source || state.playing) return;
+      await game.settings.set(MODULE_ID, "state", { ...state, playing: true, updatedAt: now() });
+    }, Math.max(0, goAt - now()));
   }
 
   _askClearHistory(asking) {
@@ -512,6 +559,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) {
     super._onClose?.(options);
+    this.preview = null;
     this.historyDock?.remove();
     this.historyDock = null;
     window.clearInterval(this.driftTimer);
@@ -527,6 +575,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /** Gently pull a playing client back to the shared position during long videos. */
   _checkDrift() {
+    // A previewing GM's player shows the preview: no position reports, no corrections.
+    if (this.preview) return;
     const state = this.pendingState;
     if (!state?.source || !state.playing || this.fallback || !this.player) return;
     if (!SYNC_PROVIDERS.has(state.provider) || this.provider !== state.provider) return;
@@ -643,15 +693,16 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const urlInput = root.querySelector('[name="url"]');
     this._draftEdited = false;
     urlInput?.addEventListener("input", () => { this._draftEdited = true; this._saveDraftSoon(urlInput.value); });
-    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); recordVideo(urlInput.value); this.markInBox(); });
+    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); recordVideo(urlInput.value); this.endPreview(); this.markInBox(); });
     // Pasted text is in the box only after the paste event, so record on the next tick. Typing records
     // nothing until the box is committed (change), which keeps half-typed links out of the history.
     // Record what was pasted, not the whole box: pasting into a box that already holds text would join the two.
     urlInput?.addEventListener("paste", event => {
       const pasted = event.clipboardData?.getData("text");
-      window.setTimeout(() => { recordVideo(pasted || urlInput.value); this.markInBox(); }, 0);
+      window.setTimeout(() => { recordVideo(pasted || urlInput.value); this.endPreview(); this.markInBox(); }, 0);
     });
-    urlInput?.addEventListener("input", () => this.markInBox());
+    // Editing the box ends a preview, so the screen never shows one video while the box holds another.
+    urlInput?.addEventListener("input", () => { this.endPreview(); this.markInBox(); });
     root.querySelector('[data-action="history"]')?.addEventListener("click", () => this.toggleHistory());
     root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());
     root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
@@ -666,7 +717,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const input = this.element?.querySelector('[name="url"]');
     const FilePickerClass = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
     const current = input?.value && !/^https?:/i.test(input.value) ? input.value : "";
-    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); recordVideo(path); this.markInBox(); } }).render(true);
+    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); recordVideo(path); this.endPreview(); this.markInBox(); } }).render(true);
   }
 
   _destroyPlayer() {
@@ -865,6 +916,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
       return ui.notifications.warn("OneShot Video: OneDrive links can't be used, because Microsoft requires viewers to sign in. Use YouTube, Vimeo, Google Drive, a link to a video file (such as cloud storage), or Browse for a file in Foundry.", { permanent: true });
     }
     if (!source) return ui.notifications.warn("Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, or pick a file with Browse.");
+    // Clear the preview first: the setting's onChange skips a previewing window.
+    this._clearPreview();
     await this.setSharedState({ ...source, time: 0, playing, updatedAt: now() });
     await saveDraftUrl(String(url ?? ""));
     await recordVideo(String(url ?? ""));
@@ -874,6 +927,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async togglePlayback() {
+    if (this.preview) return this._togglePreviewPlayback();
     const state = getState();
     if (!state.source) return this.showVideo(this.element?.querySelector('[name="url"]')?.value || "", true);
     // Call play() immediately while still in user-gesture context (before any await).
@@ -885,13 +939,32 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     await this.setSharedState({ ...state, time, playing: !state.playing, updatedAt: now() });
   }
 
+  /** Play or pause the preview for this GM only; the shared state is never written. */
+  async _togglePreviewPlayback() {
+    const preview = this.preview;
+    // Call play() immediately while still in user-gesture context (before any await).
+    if (!preview.playing) {
+      if (preview.provider === "vimeo" && this.player?.play) this.player.play().catch(() => {});
+      if (this.player instanceof HTMLVideoElement) this.player.play().catch(() => {});
+    }
+    const time = await this._currentTime(preview);
+    if (this.preview !== preview) return;
+    this.preview = togglePreview(preview, time, now());
+    this.applyState(this.preview, false);
+  }
+
   async restart() {
+    if (this.preview) {
+      this.preview = restartPreview(this.preview, now());
+      return this.applyState(this.preview, true);
+    }
     const state = getState();
     if (state.source) await this.setSharedState({ ...state, time: 0, updatedAt: now() });
   }
 
   /** Close the video and its window for the GM and every player (each client closes on the setting change). */
   async closeVideo() {
+    if (this.preview) return;
     await this.setSharedState(blankState());
     this.close();
   }
@@ -903,6 +976,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
    * own viewer (no sync) are told to press play.
    */
   startCountdown() {
+    if (this.preview) return;
     const state = getState();
     if (!state.source) return;
     const message = { type: "countdown", source: state.source, goAt: now() + COUNTDOWN_LEAD_MS };
@@ -1123,6 +1197,8 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "state", {
     name: "Current OneShot Video", scope: "world", config: false, type: Object, default: blankState(),
     onChange: state => {
+      // A previewing GM keeps the preview; Back reads the table's latest state from the setting.
+      if (app?.preview) return void app.refreshPreviewUi();
       if (state.source || state.videoId) openPlayer().applyState(getState(), false);
       // "Close video" closes the window for everyone.
       else if (app?.rendered) { app.applyState(state, false); app.close(); }
@@ -1143,7 +1219,10 @@ Hooks.once("ready", async () => {
   if (game.user.isGM && game.user.getFlag(MODULE_ID, "history") === undefined && getDraftUrl()) recordVideo(getDraftUrl());
   game.socket.on(SOCKET, message => {
     if (message?.type === "position") app?.receivePosition(message);
-    else if (message?.type === "countdown" && getState().source === message.source) openPlayer().runCountdown(message);
+    else if (message?.type === "countdown" && getState().source === message.source) {
+      if (app?.preview) app.recordCountdownStart(message);
+      else openPlayer().runCountdown(message);
+    }
   });
   // Store the paused state getState() reports for a video left playing at shutdown, so the GM's next Play
   // starts from where it stopped and clients that load later read a plain paused state. The setting's
