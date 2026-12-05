@@ -4,7 +4,7 @@ Show one video to everyone at the table, in sync. The GM pastes a link, clicks *
 
 Built for cutscenes, opening crawls, and recap videos. No playlists, no searching, no music player: just one video, shown well.
 
-> **Formerly OneShot Video.** The **Update** button can't move you from OneShot Video to Cutscene. Uninstall OneShot Video, install Cutscene from the link under Install, and enable it in your world.
+> **Formerly OneShot Video.** The **Update** button can't move you from OneShot Video to Cutscene. Uninstall OneShot Video, install Cutscene from the link under Installing, and enable it in your world.
 
 **Foundry VTT version 14** is required.
 
