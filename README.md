@@ -63,7 +63,6 @@ Players don't need to do anything. The window opens for them on its own. If thei
 | **Google Drive** | Yes, usually | Share the file as **Anyone with the link**. MP4 works best. If a player's browser can't stream it directly, that player gets Google's own viewer instead (not synced); use **Countdown** so everyone presses play together. |
 | **Video file links**, such as cloud storage (Backblaze B2, Amazon S3, Cloudflare R2) or your own website | Yes | The link must open the video file itself, and the file must be public. MP4 (H.264/AAC) or WebM. |
 | **Files in Foundry** (the folder button) | Yes | Upload the video to Foundry's files first. Players download it from your Foundry server, so your upload speed matters. |
-| **OneDrive** | No | Microsoft requires viewers to sign in, and blocks its player from being embedded on other sites. |
 
 ### Tip: make MP4 files stream well
 
