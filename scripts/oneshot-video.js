@@ -1,5 +1,5 @@
 import {
-  HISTORY_LIMIT, historyKey, fallbackTitle, addToHistory, removeFromHistory, updateEntryInfo,
+  historyKey, fallbackTitle, addToHistory, removeFromHistory, updateEntryInfo,
   formatUsedDate, panelPlacement, lookupVideoInfo
 } from "./history.js";
 
@@ -326,8 +326,193 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this._draftEdited = false;
   }
 
+  _onFirstRender(context, options) {
+    super._onFirstRender?.(context, options);
+    if (game.user.isGM) this._buildHistory();
+  }
+
+  _onPosition(position) {
+    super._onPosition?.(position);
+    if (this.historyDock?.classList.contains("is-open")) this.placeHistory();
+  }
+
+  /**
+   * The History panel: built once per opened window (it starts closed) and appended to the window element
+   * itself, outside .window-content, so it can hang past the window's edge. Updated in place, never by
+   * re-rendering the window, which would rebuild the video player.
+   */
+  _buildHistory() {
+    this.historyDock?.remove();
+    const dock = document.createElement("div");
+    dock.className = "oneshot-video__history-dock";
+    dock.inert = true;
+    dock.innerHTML = `
+      <aside class="oneshot-video__history" aria-label="History">
+        <header class="oneshot-video__history-head">
+          <strong>History</strong><span data-history-count></span>
+          <button type="button" class="oneshot-video__history-close" data-history-close title="Close history"><i class="fas fa-xmark"></i></button>
+        </header>
+        <ul class="oneshot-video__history-list" data-history-list></ul>
+        <p class="oneshot-video__history-empty">Videos you show or paste will appear here.</p>
+        <footer class="oneshot-video__history-foot" data-history-foot>
+          <button type="button" class="oneshot-video__history-clear" data-history-clear><i class="fas fa-trash-can"></i> Clear history</button>
+          <div class="oneshot-video__history-confirm">
+            <span data-history-ask></span>
+            <button type="button" class="oneshot-video__history-yes" data-history-yes>Clear</button>
+            <button type="button" data-history-no>Cancel</button>
+          </div>
+        </footer>
+      </aside>`;
+    dock.addEventListener("click", event => this._onHistoryClick(event));
+    this.element.append(dock);
+    this.historyDock = dock;
+    this.refreshHistory();
+  }
+
+  /** Redraw the list and counts from the saved history. Titles come from YouTube/Vimeo: text only. */
+  refreshHistory() {
+    const dock = this.historyDock;
+    if (!dock) return;
+    const list = getHistory();
+    const today = new Date();
+    dock.querySelector("[data-history-list]").replaceChildren(...list.map(entry => this._historyRow(entry, today)));
+    const count = list.length;
+    const videos = `${count} ${count === 1 ? "video" : "videos"}`;
+    dock.querySelector("[data-history-count]").textContent = count ? videos : "Empty";
+    dock.querySelector("[data-history-ask]").textContent = `Clear all ${videos}?`;
+    dock.querySelector(".oneshot-video__history").classList.toggle("is-empty", count === 0);
+    if (!count) this._askClearHistory(false);
+    this.markInBox();
+  }
+
+  _historyRow(entry, today) {
+    const icon = () => {
+      const i = document.createElement("i");
+      const web = /^https?:/i.test(entry.url ?? "");
+      i.className = { youtube: "fab fa-youtube", vimeo: "fab fa-vimeo-v", drive: "fab fa-google-drive", dropbox: "fab fa-dropbox" }[entry.provider]
+        ?? (web ? "fas fa-file-video" : "fas fa-folder-open");
+      return i;
+    };
+    const span = (className, text) => {
+      const element = document.createElement("span");
+      element.className = className;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    const row = document.createElement("li");
+    row.dataset.key = entry.key;
+
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "oneshot-video__history-main";
+    main.title = String(entry.url ?? "");
+    const thumb = span("oneshot-video__history-thumb");
+    if (/^https:\/\//i.test(entry.thumb ?? "")) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.referrerPolicy = "no-referrer";
+      img.addEventListener("error", () => { img.remove(); thumb.append(icon()); }, { once: true });
+      img.src = entry.thumb;
+      thumb.append(img);
+    } else thumb.append(icon());
+    const text = span("oneshot-video__history-text");
+    const meta = span("oneshot-video__history-meta");
+    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("oneshot-video__history-tag", "In the box"));
+    text.append(span("oneshot-video__history-title", String(entry.title ?? "")), meta);
+    main.append(thumb, text);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "oneshot-video__history-remove";
+    remove.dataset.historyRemove = "";
+    remove.title = "Remove from history";
+    remove.setAttribute("aria-label", "Remove from history");
+    remove.innerHTML = '<i class="fas fa-xmark"></i>';
+
+    row.append(main, remove);
+    return row;
+  }
+
+  _onHistoryClick(event) {
+    const target = event.target;
+    if (target.closest("[data-history-close]")) return this.toggleHistory(false);
+    if (target.closest("[data-history-clear]")) return this._askClearHistory(true);
+    if (target.closest("[data-history-no]")) return this._askClearHistory(false);
+    if (target.closest("[data-history-yes]")) {
+      this._askClearHistory(false);
+      return saveHistory([]).then(() => this.refreshHistory());
+    }
+    const row = target.closest("li[data-key]");
+    if (!row) return;
+    const key = row.dataset.key;
+    if (target.closest("[data-history-remove]")) {
+      // Fold the row away first: saving triggers a redraw (updateUser), which would cut the animation short.
+      row.classList.add("is-gone");
+      window.setTimeout(() => saveHistory(removeFromHistory(getHistory(), key)).then(() => this.refreshHistory()), 200);
+      return;
+    }
+    const entry = getHistory().find(item => item.key === key);
+    if (entry) this._useHistoryEntry(entry);
+  }
+
+  /** Put an entry's link in the box. Nothing reaches players, and the list order stays as it is. */
+  _useHistoryEntry(entry) {
+    const box = this.element?.querySelector('[name="url"]');
+    if (!box) return;
+    box.value = entry.url;
+    this._draftEdited = false;
+    saveDraftUrl(entry.url);
+    box.classList.add("is-flash");
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => box.classList.remove("is-flash")));
+    this.markInBox();
+  }
+
+  _askClearHistory(asking) {
+    this.historyDock?.querySelector("[data-history-foot]")?.classList.toggle("is-asking", asking);
+  }
+
+  toggleHistory(open) {
+    const dock = this.historyDock;
+    if (!dock) return;
+    open ??= !dock.classList.contains("is-open");
+    if (open) this.placeHistory();
+    dock.classList.toggle("is-open", open);
+    dock.inert = !open;
+    const button = this.element?.querySelector('[data-action="history"]');
+    button?.classList.toggle("is-on", open);
+    button?.setAttribute("aria-expanded", String(open));
+    if (!open) this._askClearHistory(false);
+  }
+
+  /** Mark the entry whose video is the one in the link box. */
+  markInBox() {
+    const dock = this.historyDock;
+    if (!dock) return;
+    const source = sourceFromUrl(this.element?.querySelector('[name="url"]')?.value ?? "");
+    const key = source && !source.unsupported ? historyKey(source) : "";
+    dock.querySelectorAll("li[data-key]").forEach(row => row.classList.toggle("is-in-box", row.dataset.key === key));
+  }
+
+  /** Open on the side with room; with room on neither side, slide back over the window just enough to fit. */
+  placeHistory() {
+    const dock = this.historyDock;
+    if (!dock || !this.element) return;
+    const rect = this.element.getBoundingClientRect();
+    const { side, overlap } = panelPlacement({ left: rect.left, width: rect.width }, document.documentElement.clientWidth);
+    dock.classList.toggle("is-left", side === "left");
+    dock.style.left = side === "right" && overlap ? `calc(100% - ${overlap}px)` : "";
+    dock.style.right = side === "left" && overlap ? `calc(100% - ${overlap}px)` : "";
+    // Overlapping the window, it covers only the video's edge: it stops above the controls bar, so
+    // Show players and Close video stay reachable.
+    const controls = overlap ? this.element.querySelector("[data-gm-controls]") : null;
+    dock.style.bottom = controls ? `${Math.ceil(rect.bottom - controls.getBoundingClientRect().top) + 8}px` : "";
+  }
+
   _onClose(options) {
     super._onClose?.(options);
+    this.historyDock?.remove();
+    this.historyDock = null;
     window.clearInterval(this.driftTimer);
     this.driftTimer = null;
     this._clearCountdown();
@@ -457,10 +642,12 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const urlInput = root.querySelector('[name="url"]');
     this._draftEdited = false;
     urlInput?.addEventListener("input", () => { this._draftEdited = true; this._saveDraftSoon(urlInput.value); });
-    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); recordVideo(urlInput.value); });
+    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); recordVideo(urlInput.value); this.markInBox(); });
     // Pasted text is in the box only after the paste event, so record on the next tick. Typing records
     // nothing until the box is committed (change), which keeps half-typed links out of the history.
-    urlInput?.addEventListener("paste", () => window.setTimeout(() => recordVideo(urlInput.value), 0));
+    urlInput?.addEventListener("paste", () => window.setTimeout(() => { recordVideo(urlInput.value); this.markInBox(); }, 0));
+    urlInput?.addEventListener("input", () => this.markInBox());
+    root.querySelector('[data-action="history"]')?.addEventListener("click", () => this.toggleHistory());
     root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());
     root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
     root.querySelector('[data-action="restart"]')?.addEventListener("click", () => this.restart());
@@ -474,7 +661,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const input = this.element?.querySelector('[name="url"]');
     const FilePickerClass = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
     const current = input?.value && !/^https?:/i.test(input.value) ? input.value : "";
-    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); recordVideo(path); } }).render(true);
+    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); recordVideo(path); this.markInBox(); } }).render(true);
   }
 
   _destroyPlayer() {
@@ -960,6 +1147,14 @@ Hooks.once("ready", async () => {
   if (game.users.activeGM?.isSelf && game.settings.get(MODULE_ID, "state")?.playing && !getState().playing) {
     await game.settings.set(MODULE_ID, "state", { ...getState(), updatedAt: now() });
   } else if (getState().source) openPlayer();
+});
+
+// The history is saved on the user, so a change made in another tab or on another computer (or by this
+// tab, through the server) arrives here: redraw an open panel in place.
+Hooks.on("updateUser", (user, changes) => {
+  if (!user.isSelf) return;
+  const flags = changes?.flags?.[MODULE_ID];
+  if (flags && ("history" in flags || "-=history" in flags)) app?.refreshHistory?.();
 });
 
 Hooks.on("getSceneControlButtons", controls => {

@@ -30,7 +30,7 @@
 .oneshot-video__empty p { margin: 0; }
 .oneshot-video__hint { font-size: .85rem; color: #666; }
 .oneshot-video__gm-controls, .oneshot-video__player-controls { padding: 8px; border-top: 1px solid #333; background: #181818; }
-.oneshot-video__gm-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+.oneshot-video__gm-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 6px; align-items: center; }
 .oneshot-video__url-label { font-size: .8rem; color: #aaa; white-space: nowrap; }
 .oneshot-video input { min-width: 0; height: 30px; color: #eee; background: #252525; border: 1px solid #555; border-radius: 3px; padding: 0 8px; }
 .oneshot-video button { white-space: nowrap; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; padding: 5px 8px; cursor: pointer; }
@@ -43,3 +43,60 @@
 .oneshot-video:fullscreen { width: 100vw; height: 100vh; }
 .oneshot-video:fullscreen .oneshot-video__screen { height: 100%; }
 .oneshot-video:fullscreen .oneshot-video__gm-controls, .oneshot-video:fullscreen .oneshot-video__player-controls { display: none; }
+
+/* History panel (GM only). It lives on the window element itself, outside .window-content, and hangs past
+   the window's edge: Foundry clips windows (overflow: hidden), so ours lets it show. The dock is a clipping
+   strip beside the window; the panel slides out of it, so it looks like it comes from behind the window. */
+#oneshot-video-app { overflow: visible; }
+#oneshot-video-app.minimized .oneshot-video__history-dock { display: none; }
+.oneshot-video__history-dock { position: absolute; z-index: 10; top: calc(var(--header-height, 36px) + 8px); bottom: 8px; left: 100%; width: 272px; overflow: hidden; pointer-events: none; }
+.oneshot-video__history-dock.is-left { left: auto; right: 100%; }
+.oneshot-video__history-dock.is-open { pointer-events: auto; }
+.oneshot-video__history { position: absolute; inset: 0; display: flex; flex-direction: column; color: #ddd; background: #161616; border: 1px solid #000; border-left: 0; border-radius: 0 6px 6px 0;
+  transform: translateX(-100%); visibility: hidden; transition: transform 180ms cubic-bezier(.4, 0, 1, 1), visibility 0s linear 180ms; }
+.is-left > .oneshot-video__history { transform: translateX(100%); border-left: 1px solid #000; border-right: 0; border-radius: 6px 0 0 6px; }
+.is-open > .oneshot-video__history { transform: none; visibility: visible; transition: transform 260ms cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+.oneshot-video__history button { font: inherit; cursor: pointer; }
+.oneshot-video__history button:focus-visible { outline: 2px solid #e0a050; outline-offset: -2px; }
+.oneshot-video__history-head { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid #2c2c2c; }
+.oneshot-video__history-head strong { font-size: 14px; font-weight: 600; color: #eee; }
+.oneshot-video__history-head span { font-size: 12px; color: #808080; }
+.oneshot-video__history .oneshot-video__history-close { margin-left: auto; padding: 0 2px; color: #999; background: none; border: 0; }
+.oneshot-video__history .oneshot-video__history-close:hover { color: #fff; }
+.oneshot-video__history-list { flex: 1; margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.oneshot-video__history-list li { position: relative; display: flex; align-items: center; max-height: 80px; overflow: hidden; border-left: 3px solid transparent; transition: max-height 200ms ease, opacity 150ms ease; }
+.oneshot-video__history-list li:hover { background: #222; }
+.oneshot-video__history-list li.is-in-box { background: #241917; border-left-color: #b64132; }
+.oneshot-video__history-list li.is-gone { max-height: 0; opacity: 0; }
+.oneshot-video__history .oneshot-video__history-main { flex: 1; min-width: 0; height: auto; min-height: 0; line-height: normal; font-weight: normal; box-shadow: none; justify-content: stretch; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 9px; align-items: center; padding: 7px 4px 7px 9px; text-align: left; color: inherit; background: none; border: 0; border-radius: 0; }
+.oneshot-video__history-thumb { position: relative; width: 72px; height: 40px; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #777; font-size: 16px; background: #232323; border: 1px solid #333; border-radius: 3px; }
+.oneshot-video__history-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; }
+.oneshot-video__history-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.25; color: #e8e8e8; overflow-wrap: anywhere; }
+.oneshot-video__history-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 11.5px; color: #8a8a8a; }
+.oneshot-video__history-tag { display: none; color: #c98b80; }
+li.is-in-box .oneshot-video__history-tag { display: inline; }
+.oneshot-video__history .oneshot-video__history-remove { flex: none; width: 26px; align-self: stretch; padding: 0; color: transparent; background: none; border: 0; }
+.oneshot-video__history-list li:hover .oneshot-video__history-remove, .oneshot-video__history .oneshot-video__history-remove:focus-visible { color: #aaa; }
+.oneshot-video__history .oneshot-video__history-remove:hover { color: #fff; }
+.oneshot-video__history-empty { display: none; margin: 0; padding: 26px 18px; font-size: 12.5px; line-height: 1.4; text-align: center; color: #888; }
+.oneshot-video__history.is-empty .oneshot-video__history-empty { display: block; }
+.oneshot-video__history.is-empty .oneshot-video__history-list, .oneshot-video__history.is-empty .oneshot-video__history-foot { display: none; }
+.oneshot-video__history-foot { flex: none; min-height: 47px; display: flex; align-items: center; justify-content: center; padding: 8px 12px; border-top: 1px solid #2c2c2c; }
+.oneshot-video__history-foot button { white-space: nowrap; color: #e7e7e7; background: #303030; border: 1px solid #5b5b5b; border-radius: 3px; padding: 5px 8px; }
+.oneshot-video__history-foot button:hover { background: #484848; border-color: #888; }
+.oneshot-video__history-foot .oneshot-video__history-clear { color: #f4b7b7; background: transparent; border-color: #4a3330; }
+.oneshot-video__history-foot .oneshot-video__history-clear:hover { background: transparent; border-color: #7d4a44; }
+.oneshot-video__history-confirm { display: none; width: 100%; align-items: center; gap: 6px; }
+.oneshot-video__history-confirm span { flex: 1; font-size: 12.5px; color: #eee; white-space: nowrap; }
+.oneshot-video__history-foot .oneshot-video__history-yes { background: #7d251b; border-color: #b64132; }
+.oneshot-video__history-foot.is-asking .oneshot-video__history-clear { display: none; }
+.oneshot-video__history-foot.is-asking .oneshot-video__history-confirm { display: flex; }
+.oneshot-video button[data-action="history"].is-on { color: #fff; background: #4a2420; border-color: #b64132; }
+.oneshot-video input[name="url"] { transition: background-color .6s; }
+.oneshot-video input[name="url"].is-flash { background: #3a2622; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .oneshot-video__history, .is-open > .oneshot-video__history, .oneshot-video__history-list li { transition: none; }
+}
+/* Foundry gives every button a fixed 28px height and its own look; the panel's row and icon buttons size to their content. */
+.oneshot-video__history .oneshot-video__history-close, .oneshot-video__history .oneshot-video__history-remove { height: auto; min-height: 0; box-shadow: none; }
+.oneshot-video__history .oneshot-video__history-main:hover, .oneshot-video__history .oneshot-video__history-main:focus { background: none; box-shadow: none; }
