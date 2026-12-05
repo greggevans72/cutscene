@@ -8,6 +8,8 @@ Built for cutscenes, opening crawls, and recap videos. No playlists, no searchin
 
 **Foundry VTT version 14** is required.
 
+Cutscene was created with the assistance of AI (Anthropic's Claude) and tested in live Foundry game sessions.
+
 ## Installing
 
 In Foundry's **Setup** screen, go to **Add-on Modules**, then **Install Module**, and paste this into **Manifest URL**:
