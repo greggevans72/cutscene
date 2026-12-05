@@ -4,9 +4,19 @@ Show one video to everyone at the table, in sync. The GM pastes a link, clicks *
 
 Built for cutscenes, opening crawls, and recap videos. No playlists, no searching, no music player: just one video, shown well.
 
-> **Formerly OneShot Video.** The **Update** button can't move you from OneShot Video to Cutscene. Uninstall OneShot Video, install Cutscene from the link under Installing, and enable it in your world.
+> **Formerly OneShot Video.** The **Update** button can't move you from OneShot Video to Cutscene. Uninstall OneShot Video, install Cutscene from the link below, and enable it in your world.
 
 **Foundry VTT version 14** is required.
+
+## Installing
+
+In Foundry's **Setup** screen, go to **Add-on Modules**, then **Install Module**, and paste this into **Manifest URL**:
+
+```
+https://github.com/greggevans72/cutscene/releases/latest/download/module.json
+```
+
+Then enable **Cutscene** in your world under **Game Settings**, then **Manage Modules**.
 
 ## Features
 
@@ -26,16 +36,6 @@ Cutscene handles it automatically. For players on an IP address, YouTube is load
 `https://greggevans72.github.io/cutscene/relay/youtube.html`
 
 Players who join with a web address name, such as `http://mygame.example.com:30000` or `http://localhost:30000`, use YouTube directly, as usual. You don't have to set anything up. If you'd rather host the relay yourself, copy [`relay/youtube.html`](relay/youtube.html) to any web host and enter its address in **Game Settings**, then **Configure Settings**, then **Cutscene**, then **YouTube relay page**. Type `off` there to turn the relay off.
-
-## Installing
-
-In Foundry's **Setup** screen, go to **Add-on Modules**, then **Install Module**, and paste this into **Manifest URL**:
-
-```
-https://github.com/greggevans72/cutscene/releases/latest/download/module.json
-```
-
-Then enable **Cutscene** in your world under **Game Settings**, then **Manage Modules**.
 
 ## Using it (GM)
 
