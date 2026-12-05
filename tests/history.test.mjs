@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   HISTORY_LIMIT, PANEL_WIDTH, historyKey, fallbackTitle, addToHistory, removeFromHistory,
-  updateEntryInfo, formatUsedDate, panelPlacement, lookupVideoInfo
+  updateEntryInfo, formatUsedDate, panelPlacement, lookupVideoInfo, rowStatus
 } from "../scripts/history.js";
 
 const yt = (id, href) => ({ provider: "youtube", source: id, embedUrl: "", videoUrl: href });
@@ -135,4 +135,22 @@ test("lookupVideoInfo: YouTube embed links are looked up as a plain watch link (
   const fetchFn = async url => { calls.push(url); return answer({ title: "T", thumbnail_url: "https://i.ytimg.com/vi/x/hqdefault.jpg" })(); };
   await lookupVideoInfo(yt("aqz-KE-bpKQ", "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=5"), fetchFn);
   assert.deepEqual(calls, [`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent("https://www.youtube.com/watch?v=aqz-KE-bpKQ")}`]);
+});
+
+test("rowStatus: the table's row says playing or paused, with the table bar", () => {
+  const marks = { boxKey: "", previewKey: "", tableKey: "youtube:a", tablePlaying: true };
+  assert.deepEqual(rowStatus("youtube:a", marks), { tag: "playing", onTable: true, inBox: false });
+  assert.deepEqual(rowStatus("youtube:a", { ...marks, tablePlaying: false }), { tag: "paused", onTable: true, inBox: false });
+  assert.deepEqual(rowStatus("youtube:b", marks), { tag: "", onTable: false, inBox: false });
+});
+
+test("rowStatus: one tag per row, Previewing over the table over In the box", () => {
+  const marks = { boxKey: "file:x", previewKey: "file:x", tableKey: "youtube:a", tablePlaying: false };
+  assert.deepEqual(rowStatus("file:x", marks), { tag: "previewing", onTable: false, inBox: true });
+  assert.deepEqual(rowStatus("youtube:a", { ...marks, boxKey: "youtube:a", previewKey: "" }), { tag: "paused", onTable: true, inBox: true });
+  assert.deepEqual(rowStatus("file:x", { ...marks, previewKey: "" }), { tag: "box", onTable: false, inBox: true });
+});
+
+test("rowStatus: no table video, nothing in the box", () => {
+  assert.deepEqual(rowStatus("youtube:a", { boxKey: "", previewKey: "", tableKey: "", tablePlaying: false }), { tag: "", onTable: false, inBox: false });
 });

@@ -74,7 +74,11 @@
 .cutscene__history-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.25; color: #e8e8e8; overflow-wrap: anywhere; }
 .cutscene__history-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 11.5px; color: #8a8a8a; }
 .cutscene__history-tag { display: none; color: #c98b80; }
-li.is-in-box .cutscene__history-tag { display: inline; }
+li[data-tag="box"] .cutscene__history-tag { display: inline; }
+/* The table's video: a green bar (over the box's red one) and "Now playing" or "Paused". */
+.cutscene__history-list li.is-on-table { border-left-color: #5fae6b; }
+.cutscene__history-playing, .cutscene__history-paused { display: none; color: #7fcf8a; cursor: help; }
+li[data-tag="playing"] .cutscene__history-playing, li[data-tag="paused"] .cutscene__history-paused { display: inline; }
 .cutscene__history .cutscene__history-remove { flex: none; width: 26px; align-self: stretch; padding: 0; color: transparent; background: none; border: 0; }
 .cutscene__history-list li:hover .cutscene__history-remove, .cutscene__history .cutscene__history-remove:focus-visible { color: #aaa; }
 .cutscene__history .cutscene__history-remove:hover { color: #fff; }
@@ -121,4 +125,4 @@ li.is-in-box .cutscene__history-tag { display: inline; }
 .cutscene.is-previewing [data-action="stop"] { display: none; }
 .cutscene.is-previewing .cutscene__load { outline: 2px solid #b64132; outline-offset: 1px; }
 .cutscene__history-previewing { display: none; color: #e0806f; }
-li.is-previewing .cutscene__history-previewing { display: inline; }
+li[data-tag="previewing"] .cutscene__history-previewing { display: inline; }

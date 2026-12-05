@@ -1,6 +1,6 @@
 import {
   historyKey, fallbackTitle, addToHistory, removeFromHistory, updateEntryInfo,
-  formatUsedDate, panelPlacement, lookupVideoInfo
+  formatUsedDate, panelPlacement, lookupVideoInfo, rowStatus
 } from "./history.js";
 import { previewStateFor, isTableVideo, togglePreview, restartPreview, transportLabels } from "./preview.js";
 import { captionsControl, toggleCaptions } from "./captions.js";
@@ -406,6 +406,14 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (text !== undefined) element.textContent = text;
       return element;
     };
+    const tableTag = (className, iconName, text, tooltip) => {
+      const tag = span(className);
+      tag.title = tooltip;
+      const i = document.createElement("i");
+      i.className = `fas ${iconName}`;
+      tag.append(i, document.createTextNode(` ${text}`));
+      return tag;
+    };
     const previewingTag = () => {
       const tag = span("cutscene__history-previewing");
       tag.innerHTML = '<i class="fas fa-eye"></i> Previewing';
@@ -430,7 +438,9 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
     } else thumb.append(icon());
     const text = span("cutscene__history-text");
     const meta = span("cutscene__history-meta");
-    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("cutscene__history-tag", "In the box"), previewingTag());
+    meta.append(icon(), document.createTextNode(` ${formatUsedDate(entry.usedAt, today)} `), span("cutscene__history-tag", "In the box"), previewingTag(),
+      tableTag("cutscene__history-playing", "fa-play", "Now playing", "Your players are watching this"),
+      tableTag("cutscene__history-paused", "fa-pause", "Paused", "Your players are watching this (paused)"));
     text.append(span("cutscene__history-title", String(entry.title ?? "")), meta);
     main.append(thumb, text);
 
@@ -568,10 +578,20 @@ class CutsceneApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const dock = this.historyDock;
     if (!dock) return;
     const source = sourceFromUrl(this.element?.querySelector('[name="url"]')?.value ?? "");
-    const key = source && !source.unsupported ? historyKey(source) : "";
-    dock.querySelectorAll("li[data-key]").forEach(row => row.classList.toggle("is-in-box", row.dataset.key === key));
-    const previewKey = this.preview ? historyKey(this.preview) : "";
-    dock.querySelectorAll("li[data-key]").forEach(row => row.classList.toggle("is-previewing", row.dataset.key === previewKey));
+    const table = getState();
+    const marks = {
+      boxKey: source && !source.unsupported ? historyKey(source) : "",
+      previewKey: this.preview ? historyKey(this.preview) : "",
+      tableKey: table.source ? historyKey(table) : "",
+      tablePlaying: Boolean(table.playing)
+    };
+    dock.querySelectorAll("li[data-key]").forEach(row => {
+      const status = rowStatus(row.dataset.key, marks);
+      row.classList.toggle("is-in-box", status.inBox);
+      row.classList.toggle("is-on-table", status.onTable);
+      row.classList.toggle("is-previewing", status.tag === "previewing");
+      row.dataset.tag = status.tag;
+    });
   }
 
   /** Open on the side with room; with room on neither side, slide back over the window just enough to fit. */
@@ -1305,6 +1325,8 @@ Hooks.once("init", () => {
       if (state.source || state.videoId) openPlayer().applyState(getState(), false);
       // "Close video" closes the window for everyone.
       else if (app?.rendered) { app.applyState(state, false); app.close(); }
+      // The History's "Now playing" / "Paused" row follows the table.
+      app?.markInBox?.();
     }
   });
   game.settings.register(MODULE_ID, "youtubeRelay", {

@@ -70,6 +70,18 @@ export function formatUsedDate(usedAt, today) {
  * Which side of the window the panel opens on, and how far it has to slide back over the window to stay on
  * screen when neither side has room for it.
  */
+/**
+ * What a History row shows. One tag at most, so the narrow meta line never wraps: Previewing, then the
+ * table's video (playing or paused), then In the box. `onTable` gives the row the table's bar, `inBox` its tint.
+ */
+export function rowStatus(key, { boxKey, previewKey, tableKey, tablePlaying }) {
+  const onTable = Boolean(tableKey) && key === tableKey;
+  const inBox = Boolean(boxKey) && key === boxKey;
+  const previewing = Boolean(previewKey) && key === previewKey;
+  const tag = previewing ? "previewing" : onTable ? (tablePlaying ? "playing" : "paused") : inBox ? "box" : "";
+  return { tag, onTable, inBox };
+}
+
 export function panelPlacement({ left, width }, viewportWidth, panelWidth = PANEL_WIDTH) {
   const rightRoom = viewportWidth - (left + width);
   const leftRoom = left;
