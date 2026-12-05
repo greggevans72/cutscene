@@ -95,3 +95,7 @@ ffmpeg -i input.mp4 -c copy -movflags +faststart output.mp4
 ## Reporting problems
 
 Please open an issue at <https://github.com/greggevans72/cutscene/issues>, and include what you pasted, which source it was, and any `cutscene |` lines from the browser console (F12).
+
+## License
+
+Cutscene is released under the [MIT License](LICENSE). You may use, copy, change, and share it freely, as long as the license notice stays with it.
