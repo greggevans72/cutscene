@@ -87,7 +87,9 @@ export function panelPlacement({ left, width }, viewportWidth, panelWidth = PANE
 export async function lookupVideoInfo(source, fetchFn = globalThis.fetch) {
   const link = encodeURIComponent(source.videoUrl);
   let endpoint;
-  if (source.provider === "youtube") endpoint = `https://www.youtube.com/oembed?format=json&url=${link}`;
+  // YouTube's oEmbed refuses embed links (youtube.com/embed/…, youtube-nocookie.com): ask with a plain watch link.
+  const watch = encodeURIComponent(`https://www.youtube.com/watch?v=${source.source}`);
+  if (source.provider === "youtube") endpoint = `https://www.youtube.com/oembed?format=json&url=${watch}`;
   else if (source.provider === "vimeo") endpoint = `https://vimeo.com/api/oembed.json?url=${link}`;
   else return {};
   try {

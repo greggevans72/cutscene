@@ -499,7 +499,8 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const dock = this.historyDock;
     if (!dock || !this.element) return;
     const rect = this.element.getBoundingClientRect();
-    const { side, overlap } = panelPlacement({ left: rect.left, width: rect.width }, document.documentElement.clientWidth);
+    // The window's own document: a window detached into its own browser window lives in another one.
+    const { side, overlap } = panelPlacement({ left: rect.left, width: rect.width }, this.element.ownerDocument.documentElement.clientWidth);
     dock.classList.toggle("is-left", side === "left");
     dock.style.left = side === "right" && overlap ? `calc(100% - ${overlap}px)` : "";
     dock.style.right = side === "left" && overlap ? `calc(100% - ${overlap}px)` : "";
@@ -645,7 +646,11 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); recordVideo(urlInput.value); this.markInBox(); });
     // Pasted text is in the box only after the paste event, so record on the next tick. Typing records
     // nothing until the box is committed (change), which keeps half-typed links out of the history.
-    urlInput?.addEventListener("paste", () => window.setTimeout(() => { recordVideo(urlInput.value); this.markInBox(); }, 0));
+    // Record what was pasted, not the whole box: pasting into a box that already holds text would join the two.
+    urlInput?.addEventListener("paste", event => {
+      const pasted = event.clipboardData?.getData("text");
+      window.setTimeout(() => { recordVideo(pasted || urlInput.value); this.markInBox(); }, 0);
+    });
     urlInput?.addEventListener("input", () => this.markInBox());
     root.querySelector('[data-action="history"]')?.addEventListener("click", () => this.toggleHistory());
     root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());

@@ -129,3 +129,10 @@ test("lookupVideoInfo: failures", async () => {
   assert.deepEqual(await lookupVideoInfo(drive("1hR8x"), async () => { called = true; }), {});
   assert.equal(called, false);
 });
+
+test("lookupVideoInfo: YouTube embed links are looked up as a plain watch link (oEmbed refuses embed links)", async () => {
+  const calls = [];
+  const fetchFn = async url => { calls.push(url); return answer({ title: "T", thumbnail_url: "https://i.ytimg.com/vi/x/hqdefault.jpg" })(); };
+  await lookupVideoInfo(yt("aqz-KE-bpKQ", "https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?start=5"), fetchFn);
+  assert.deepEqual(calls, [`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent("https://www.youtube.com/watch?v=aqz-KE-bpKQ")}`]);
+});
