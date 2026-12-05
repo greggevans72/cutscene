@@ -1,3 +1,8 @@
+import {
+  HISTORY_LIMIT, historyKey, fallbackTitle, addToHistory, removeFromHistory, updateEntryInfo,
+  formatUsedDate, panelPlacement, lookupVideoInfo
+} from "./history.js";
+
 const MODULE_ID = "oneshot-video";
 const SOCKET = `module.${MODULE_ID}`;
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -125,6 +130,47 @@ async function saveDraftUrl(text) {
   if (value === getDraftUrl()) return;
   if (value) await game.user.setFlag(MODULE_ID, "draftUrl", value);
   else await game.user.unsetFlag(MODULE_ID, "draftUrl");
+}
+
+/**
+ * The GM's video history, saved on the GM's own user beside the remembered link: every video they show,
+ * paste or pick, newest first (see scripts/history.js for the list rules).
+ */
+function getHistory() {
+  if (!game.user.isGM) return [];
+  const list = game.user.getFlag(MODULE_ID, "history");
+  return Array.isArray(list) ? list : [];
+}
+
+async function saveHistory(list) {
+  if (!game.user.isGM) return;
+  await game.user.setFlag(MODULE_ID, "history", list);
+}
+
+/**
+ * Add the video in `text` to the top of the history (or move it there), then look up its title and
+ * thumbnail in the background. Reads the flag fresh before each write, so another tab's newer entries survive.
+ */
+async function recordVideo(text) {
+  if (!game.user.isGM) return;
+  const source = sourceFromUrl(text);
+  if (!source || source.unsupported) return;
+  const key = historyKey(source);
+  const entry = { key, url: extractUrl(text), provider: source.provider, title: fallbackTitle(source), thumb: "", usedAt: Date.now(), infoFound: false };
+  try {
+    const list = addToHistory(getHistory(), entry);
+    await saveHistory(list);
+    app?.refreshHistory?.();
+    if (list[0].infoFound) return;
+    lookupVideoInfo(source).then(async info => {
+      if (info.title) await saveHistory(updateEntryInfo(getHistory(), key, info));
+      else if (info.thumb) await saveHistory(getHistory().map(item => item.key === key && !item.thumb ? { ...item, thumb: info.thumb } : item));
+      else return;
+      app?.refreshHistory?.();
+    }).catch(error => console.warn(`${MODULE_ID} | couldn't save a video's title to the history`, error));
+  } catch (error) {
+    console.warn(`${MODULE_ID} | couldn't save a video to the history`, error);
+  }
 }
 
 /** Accept a pasted <iframe ...> embed snippet as well as a plain link. */
@@ -411,7 +457,10 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const urlInput = root.querySelector('[name="url"]');
     this._draftEdited = false;
     urlInput?.addEventListener("input", () => { this._draftEdited = true; this._saveDraftSoon(urlInput.value); });
-    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); });
+    urlInput?.addEventListener("change", () => { this._draftEdited = false; saveDraftUrl(urlInput.value); recordVideo(urlInput.value); });
+    // Pasted text is in the box only after the paste event, so record on the next tick. Typing records
+    // nothing until the box is committed (change), which keeps half-typed links out of the history.
+    urlInput?.addEventListener("paste", () => window.setTimeout(() => recordVideo(urlInput.value), 0));
     root.querySelector('[data-action="browse"]')?.addEventListener("click", () => this.browseFiles());
     root.querySelector('[data-action="toggle-play"]')?.addEventListener("click", () => this.togglePlayback());
     root.querySelector('[data-action="restart"]')?.addEventListener("click", () => this.restart());
@@ -425,7 +474,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const input = this.element?.querySelector('[name="url"]');
     const FilePickerClass = foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
     const current = input?.value && !/^https?:/i.test(input.value) ? input.value : "";
-    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); } }).render(true);
+    new FilePickerClass({ type: "video", current, callback: path => { if (input) input.value = path; saveDraftUrl(path); recordVideo(path); } }).render(true);
   }
 
   _destroyPlayer() {
@@ -626,6 +675,7 @@ class OneShotVideoApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!source) return ui.notifications.warn("Paste a YouTube, Vimeo, or Google Drive link, or a link to a video file, or pick a file with Browse.");
     await this.setSharedState({ ...source, time: 0, playing, updatedAt: now() });
     await saveDraftUrl(String(url ?? ""));
+    await recordVideo(String(url ?? ""));
     if (source.provider === "drive") {
       ui.notifications.info(`${PROVIDER_NAMES[source.provider]}: the file must be shared as 'Anyone with the link'. MP4 files work best.`);
     }
@@ -896,6 +946,9 @@ Hooks.once("init", () => {
 Hooks.once("ready", async () => {
   game.modules.get(MODULE_ID).api = { open: openPlayer, parse: sourceFromUrl, relayUrl: youtubeRelayUrl };
   // Only lightweight GM position reports travel by socket; video changes go through the world setting.
+  // One-time import: a GM upgrading from 0.2.2 starts their history with the link already in their box.
+  // Only when the flag has never been set, so a history they cleared stays empty.
+  if (game.user.isGM && game.user.getFlag(MODULE_ID, "history") === undefined && getDraftUrl()) recordVideo(getDraftUrl());
   game.socket.on(SOCKET, message => {
     if (message?.type === "position") app?.receivePosition(message);
     else if (message?.type === "countdown" && getState().source === message.source) openPlayer().runCountdown(message);
