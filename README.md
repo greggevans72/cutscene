@@ -46,6 +46,10 @@ Then enable **OneShot Video** in your world under **Game Settings**, then **Mana
    - **Close video:** ends the video and closes the window for everyone. The link stays in your box.
    - **Fullscreen:** the button at the far right.
 
+### History
+
+Click the **clock** button next to the folder button to open your History beside the window. Every video you show, paste, or pick with the folder button is saved there, with its title and thumbnail for YouTube and Vimeo. Click one to put its link back in the box; it isn't shown to players until you click **Show players**. The **✕** on a video removes it, and **Clear history** clears them all. It keeps your last 50 videos, and only you see it.
+
 Players don't need to do anything. The window opens for them on its own. If their browser blocks the video, they'll see **Click to start the video**.
 
 ## Which videos work
@@ -80,6 +84,7 @@ ffmpeg -i input.mp4 -c copy -movflags +faststart output.mp4
 
 - Sync is close, not frame-perfect: players usually end up within about a second of the GM.
 - With more than one GM online, the active GM's video is the one everyone follows.
+- When you add a YouTube or Vimeo video to your history, its title and thumbnail are fetched from YouTube or Vimeo. Google Drive videos are listed as "Google Drive video", because Google doesn't share file names without an account key.
 - Players watching YouTube or Vimeo load those sites' players, which may set their own cookies. Players joining by IP address also load the relay page from GitHub Pages.
 
 ## Reporting problems
